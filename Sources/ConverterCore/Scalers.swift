@@ -41,20 +41,31 @@ final class LanczosScaler: FrameScaler {
     // pixel values (and the source's color tags) pass through unchanged.
     private let context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
 
-    init(outputSize: CGSize) throws {
+    /// Part of the source to use, from the top left (nil = all).
+    private let crop: CGRect?
+
+    init(outputSize: CGSize, crop: CGRect? = nil) throws {
         self.outputSize = outputSize
+        self.crop = crop
         pool = try BufferPool(width: Int(outputSize.width), height: Int(outputSize.height),
                               pixelFormat: kCVPixelFormatType_32BGRA)
     }
 
     func scale(_ buffer: CVPixelBuffer, time: CMTime) async throws -> CVPixelBuffer {
-        let sourceWidth = CGFloat(CVPixelBufferGetWidth(buffer))
-        let sourceHeight = CGFloat(CVPixelBufferGetHeight(buffer))
+        var image = CIImage(cvPixelBuffer: buffer)
+        let fullHeight = CGFloat(CVPixelBufferGetHeight(buffer))
+        if let crop {
+            // Core Image counts from the bottom left.
+            let rect = CGRect(x: crop.minX, y: fullHeight - crop.maxY, width: crop.width, height: crop.height)
+            image = image.cropped(to: rect).transformed(by: CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
+        }
+        let sourceWidth = crop?.width ?? CGFloat(CVPixelBufferGetWidth(buffer))
+        let sourceHeight = crop?.height ?? fullHeight
         let scaleX = outputSize.width / sourceWidth
         let scaleY = outputSize.height / sourceHeight
 
         let filter = CIFilter.lanczosScaleTransform()
-        filter.inputImage = CIImage(cvPixelBuffer: buffer)
+        filter.inputImage = image
         filter.scale = Float(scaleY)
         filter.aspectRatio = Float(scaleX / scaleY)
         guard let image = filter.outputImage else { throw ConverterError.pixelBuffer(kCVReturnError) }
@@ -75,11 +86,11 @@ final class HardwareScaler: FrameScaler {
     private let pool: BufferPool
     private let transfer: PixelTransfer
 
-    init(outputSize: CGSize) throws {
+    init(outputSize: CGSize, crop: CGRect? = nil) throws {
         self.outputSize = outputSize
         pool = try BufferPool(width: Int(outputSize.width), height: Int(outputSize.height),
                               pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
-        transfer = try PixelTransfer()
+        transfer = try PixelTransfer(crop: crop)
     }
 
     func scale(_ buffer: CVPixelBuffer, time: CMTime) async throws -> CVPixelBuffer {
@@ -102,12 +113,15 @@ final class MLSuperResolutionScaler: FrameScaler {
     /// Only used when the ML result is not exactly the requested output size.
     private let finalPool: BufferPool?
     private let transfer: PixelTransfer
+    /// Copies (and crops) decoded frames into the processor's input buffers.
+    private let cropTransfer: PixelTransfer
     private var previousSource: VTFrameProcessorFrame?
     private var previousResult: VTFrameProcessorFrame?
 
     /// Builds the scaler, downloading Apple's model first if this Mac doesn't have it yet.
-    static func make(sourceSize: CGSize, outputSize: CGSize,
+    static func make(sourceSize fullSize: CGSize, crop: CGRect?, outputSize: CGSize,
                      log: @escaping (String) -> Void) async throws -> MLSuperResolutionScaler {
+        let sourceSize = crop?.size ?? fullSize
         guard VTSuperResolutionScalerConfiguration.isSupported else {
             throw ConverterError.superResolutionUnavailable("not supported on this Mac")
         }
@@ -139,14 +153,15 @@ final class MLSuperResolutionScaler: FrameScaler {
         }
 
         log("ML super resolution: \(factor)x (supported factors: \(factors.map(String.init).joined(separator: ", ")))")
-        return try MLSuperResolutionScaler(configuration: configuration, sourceSize: sourceSize,
+        return try MLSuperResolutionScaler(configuration: configuration, sourceSize: sourceSize, crop: crop,
                                            factor: factor, outputSize: outputSize)
     }
 
-    private init(configuration: VTSuperResolutionScalerConfiguration, sourceSize: CGSize,
+    private init(configuration: VTSuperResolutionScalerConfiguration, sourceSize: CGSize, crop: CGRect?,
                  factor: Int, outputSize: CGSize) throws {
         self.outputSize = outputSize
         self.scaleFactor = factor
+        cropTransfer = try PixelTransfer(crop: crop)
         transfer = try PixelTransfer()
 
         var sourceAttributes = configuration.sourcePixelBufferAttributes as [String: Any]
@@ -174,7 +189,7 @@ final class MLSuperResolutionScaler: FrameScaler {
     func scale(_ buffer: CVPixelBuffer, time: CMTime) async throws -> CVPixelBuffer {
         // Copy the decoded frame into a buffer in the format the processor wants.
         let source = try sourcePool.makeBuffer()
-        try transfer.transfer(buffer, to: source)
+        try cropTransfer.transfer(buffer, to: source)
         let result = try resultPool.makeBuffer()
 
         guard let sourceFrame = VTFrameProcessorFrame(buffer: source, presentationTimeStamp: time),

@@ -8,6 +8,7 @@ Usage: hevcconvert <input> [options]
   --scaler lanczos|hardware|ml|none  How to upscale (default: lanczos on the GPU;
                           hardware = scaler block next to the Media Engine; ml = Apple's ML super resolution, slow)
   --cpu-encoder           Encode on the CPU instead of the Media Engine
+  --keep-bars             Don't crop black bars that are part of the picture
   --keep-size             Don't upscale; just convert to HEVC
   --quality <0.0-1.0>     HEVC quality (default: 0.65)
   --seconds <n>           Only convert the first n seconds (for quick tests)
@@ -36,6 +37,7 @@ while !arguments.isEmpty {
         guard let kind = ScalerKind(rawValue: value()) else { fail("Unknown scaler.\n\n\(usage)") }
         options.scaler = kind
     case "--cpu-encoder": options.encoder = .cpu
+    case "--keep-bars": options.cropBlackBars = false
     case "--keep-size": options.targetBox = nil; options.scaler = .none
     case "--quality":
         guard let q = Double(value()), (0...1).contains(q) else { fail("Quality must be 0.0-1.0") }

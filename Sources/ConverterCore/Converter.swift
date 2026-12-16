@@ -43,6 +43,8 @@ public struct ConversionOptions: Sendable {
     public var skipIfAlreadyHEVC = false
     public var audio: AudioMode = .keep
     public var includeSubtitles = true
+    /// Detect black bars that are part of the picture and crop them off.
+    public var cropBlackBars = true
 
     public init() {}
 }
@@ -74,6 +76,7 @@ public final class Converter {
         // MARK: Source
         var sourceIsHEVC = false
         var pixelAspect: CGFloat = 1
+        var codedSize: CGSize?
         var asset = AVURLAsset(url: input)
         var remuxed: URL?
         defer { if let remuxed { try? fileManager.removeItem(at: remuxed) } }
@@ -105,6 +108,11 @@ public final class Converter {
                 throw ConverterError.skipped("HDR video isn't supported yet")
             }
             sourceIsHEVC = CMFormatDescriptionGetMediaSubType(format) == kCMVideoCodecType_HEVC
+            // naturalSize already includes the pixel aspect ratio; the decoder delivers the stored size.
+            let dimensions = CMVideoFormatDescriptionGetDimensions(format)
+            if dimensions.width > 0, dimensions.height > 0 {
+                codedSize = CGSize(width: CGFloat(dimensions.width), height: CGFloat(dimensions.height))
+            }
             // Anamorphic video (DVDs, some broadcasts) stores non-square pixels; honour them.
             if let pasp = CMFormatDescriptionGetExtension(
                 format, extensionKey: kCMFormatDescriptionExtension_PixelAspectRatio) as? [String: Any],
@@ -124,20 +132,30 @@ public final class Converter {
         }
 
         // MARK: Scaler
-        let sourceSize = CGSize(width: abs(naturalSize.width), height: abs(naturalSize.height))
+        let sourceSize = codedSize ?? CGSize(width: abs(naturalSize.width), height: abs(naturalSize.height))
+        var crop: CGRect?
+        if options.cropBlackBars {
+            log("Looking for black bars…")
+            crop = try await BlackBars.detect(asset: asset, sourceSize: sourceSize, timeRange: timeRange)
+            if let crop {
+                log("Cropping black bars: keeping \(Int(crop.width))x\(Int(crop.height)) at \(Int(crop.minX)),\(Int(crop.minY))")
+            }
+        }
+        let pictureSize = crop?.size ?? sourceSize
         // The shape the picture is meant to be seen at; the output always uses square pixels.
-        let displaySize = CGSize(width: sourceSize.width * pixelAspect, height: sourceSize.height)
+        let displaySize = CGSize(width: pictureSize.width * pixelAspect, height: pictureSize.height)
         // Fit inside the box (e.g. 3840×2160) keeping the aspect ratio: never stretched, never padded.
         let outputSize = options.targetBox.map { Geometry.fit(displaySize, in: $0) } ?? Geometry.even(displaySize)
         var kind = options.scaler
-        if outputSize == Geometry.even(sourceSize) {
+        if crop == nil && outputSize == Geometry.even(sourceSize) {
             if options.skipIfAlreadyHEVC && sourceIsHEVC && options.maxSeconds == nil {
                 throw ConverterError.skipped("already HEVC at this size")
             }
             kind = .none
         } else if kind == .none {
-            kind = .lanczos
-        } else if kind == .ml && (outputSize.width < sourceSize.width || pixelAspect != 1) {
+            // Only cropping or un-squeezing to do: the scaler hardware does that without the GPU.
+            kind = .hardware
+        } else if kind == .ml && (outputSize.width < pictureSize.width || pixelAspect != 1) {
             // super resolution only goes up, by the same factor in both directions
             kind = .lanczos
         }
@@ -147,16 +165,17 @@ public final class Converter {
         switch kind {
         case .ml:
             do {
-                scaler = try await MLSuperResolutionScaler.make(sourceSize: sourceSize, outputSize: outputSize, log: log)
+                scaler = try await MLSuperResolutionScaler.make(sourceSize: sourceSize, crop: crop,
+                                                                outputSize: outputSize, log: log)
             } catch {
                 log("\(error.localizedDescription) Falling back to Lanczos.")
                 kind = .lanczos
-                scaler = try LanczosScaler(outputSize: outputSize)
+                scaler = try LanczosScaler(outputSize: outputSize, crop: crop)
             }
         case .lanczos:
-            scaler = try LanczosScaler(outputSize: outputSize)
+            scaler = try LanczosScaler(outputSize: outputSize, crop: crop)
         case .hardware:
-            scaler = try HardwareScaler(outputSize: outputSize)
+            scaler = try HardwareScaler(outputSize: outputSize, crop: crop)
         case .none:
             scaler = PassthroughScaler(size: sourceSize)
         }
@@ -166,7 +185,7 @@ public final class Converter {
 
         // MARK: Free space
         // Rough upper bound for the output; refuse to start rather than fill the drive mid-film.
-        let upscaling = scaler.outputSize.width * scaler.outputSize.height > sourceSize.width * sourceSize.height * 1.2
+        let upscaling = scaler.outputSize.width * scaler.outputSize.height > pictureSize.width * pictureSize.height * 1.2
         let needed = max(Int64(Double(inputBytes) * (upscaling ? 3 : 1.5)), 1_000_000_000)
         try Self.checkSpace(in: folder, needed: needed)
 

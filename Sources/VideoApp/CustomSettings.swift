@@ -51,6 +51,12 @@ struct CustomSettings: Codable, Equatable {
     var container: Container = .mov
     var audio: AudioMode = .keep
     var subtitles = true
+    /// Optional so settings saved before this option existed still load (nil = on).
+    var cropBars: Bool?
+    var removesBlackBars: Bool {
+        get { cropBars ?? true }
+        set { cropBars = newValue }
+    }
     /// nil writes the result next to the original.
     var outputFolder: String?
 
@@ -65,6 +71,7 @@ struct CustomSettings: Codable, Equatable {
         case .none: parts.append("no audio")
         }
         parts.append(subtitles ? "subtitles" : "no subtitles")
+        if !removesBlackBars { parts.append("black bars kept") }
         if let outputFolder { parts.append("→ \(URL(fileURLWithPath: outputFolder).lastPathComponent)") }
         return parts.joined(separator: " · ")
     }
@@ -115,6 +122,7 @@ struct CustomSettingsView: View {
                     Text("No audio").tag(AudioMode.none)
                 }
                 Toggle("Keep subtitles", isOn: $settings.subtitles)
+                Toggle("Remove black bars", isOn: $settings.removesBlackBars)
                 LabeledContent("Save to") {
                     HStack {
                         Text(settings.outputFolder.map { URL(fileURLWithPath: $0).lastPathComponent }

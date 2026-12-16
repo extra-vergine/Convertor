@@ -86,13 +86,18 @@ final class BufferPool {
 final class PixelTransfer {
     private let session: VTPixelTransferSession
 
-    init() throws {
+    /// `crop`: the part of each source frame to use, in pixels from the top left (nil = all of it).
+    init(crop: CGRect? = nil) throws {
         var session: VTPixelTransferSession?
         let status = VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &session)
         guard status == noErr, let session else {
             throw ConverterError.videoToolbox("VTPixelTransferSessionCreate", status)
         }
         VTSessionSetProperty(session, key: kVTPixelTransferPropertyKey_ScalingMode, value: kVTScalingMode_Normal)
+        if let crop {
+            VTSessionSetProperty(session, key: kVTPixelTransferPropertyKey_SourceCropRectangle,
+                                 value: crop.dictionaryRepresentation)
+        }
         self.session = session
     }
 
