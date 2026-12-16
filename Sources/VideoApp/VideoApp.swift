@@ -124,7 +124,7 @@ struct ContentView: View {
             .frame(height: 150)
             .overlay {
                 VStack(spacing: 8) {
-                    Image(systemName: "film.stack").font(.system(size: 34)).foregroundStyle(.secondary)
+                    Image(systemName: "video.badge.waveform").font(.system(size: 34)).foregroundStyle(.secondary)
                     Text("Drop videos or folders here").font(.headline)
                     Button("Choose…") { isImporting = true }.buttonStyle(.link)
                 }

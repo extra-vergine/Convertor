@@ -63,6 +63,19 @@ private struct AboutView: View {
             }
             .frame(width: width, height: width * AboutArtwork.aspect)
             .clipped()
+            // Convertor's emblem, sitting on the lower edge of the artwork.
+            .overlay(alignment: .bottom) {
+                Image(systemName: "video.badge.waveform")
+                    .font(.system(size: 30, weight: .medium))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(.white)
+                    .frame(width: 64, height: 64)
+                    .background(Circle().fill(.black.opacity(0.55)))
+                    .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 2))
+                    .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+                    .offset(y: 32)
+            }
+            .zIndex(1)
 
             VStack(spacing: 6) {
                 Text("Convertor")
@@ -70,7 +83,7 @@ private struct AboutView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .tracking(SpaceAgeFont.isAvailable ? 0 : 6)
-                    .padding(.top, 18)
+                    .padding(.top, 44)
                 Text(version)
                     .font(.callout)
                     .foregroundStyle(.secondary)
