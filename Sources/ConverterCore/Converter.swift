@@ -268,11 +268,12 @@ public final class Converter {
         case .constant:
             compression[kVTCompressionPropertyKey_ConstantBitRate as String] = options.videoBitrate
         }
-        log(switch options.rateControl {
+        let rateDescription = switch options.rateControl {
         case .quality: String(format: "Rate: constant quality %.0f", options.quality * 100)
         case .variable: "Rate: variable, \(options.videoBitrate / 1000) kbit/s average"
         case .constant: "Rate: constant, \(options.videoBitrate / 1000) kbit/s"
-        })
+        }
+        log(rateDescription)
         let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.hevc,
             AVVideoWidthKey: Int(scaler.outputSize.width),
