@@ -62,5 +62,4 @@ used by the app's presets.
 ## Known limits of the prototype
 
 - 8-bit SDR output only; HDR / 10-bit sources are converted to 8-bit.
-- Non-square pixels (anamorphic DVD video) are not corrected yet.
 - Subtitles and chapters are dropped.

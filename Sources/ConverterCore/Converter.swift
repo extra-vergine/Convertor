@@ -73,6 +73,7 @@ public final class Converter {
 
         // MARK: Source
         var sourceIsHEVC = false
+        var pixelAspect: CGFloat = 1
         var asset = AVURLAsset(url: input)
         var remuxed: URL?
         defer { if let remuxed { try? fileManager.removeItem(at: remuxed) } }
@@ -104,6 +105,14 @@ public final class Converter {
                 throw ConverterError.skipped("HDR video isn't supported yet")
             }
             sourceIsHEVC = CMFormatDescriptionGetMediaSubType(format) == kCMVideoCodecType_HEVC
+            // Anamorphic video (DVDs, some broadcasts) stores non-square pixels; honour them.
+            if let pasp = CMFormatDescriptionGetExtension(
+                format, extensionKey: kCMFormatDescriptionExtension_PixelAspectRatio) as? [String: Any],
+               let h = (pasp[kCMFormatDescriptionKey_PixelAspectRatioHorizontalSpacing as String] as? NSNumber)?.doubleValue,
+               let v = (pasp[kCMFormatDescriptionKey_PixelAspectRatioVerticalSpacing as String] as? NSNumber)?.doubleValue,
+               h > 0, v > 0, abs(h / v - 1) > 0.01 {
+                pixelAspect = CGFloat(h / v)
+            }
         }
         let audioTracks = try await asset.loadTracks(withMediaType: .audio)
         let (naturalSize, transform, frameRate) = try await videoTrack.load(.naturalSize, .preferredTransform,
@@ -116,7 +125,10 @@ public final class Converter {
 
         // MARK: Scaler
         let sourceSize = CGSize(width: abs(naturalSize.width), height: abs(naturalSize.height))
-        let outputSize = options.targetBox.map { Geometry.fit(sourceSize, in: $0) } ?? Geometry.even(sourceSize)
+        // The shape the picture is meant to be seen at; the output always uses square pixels.
+        let displaySize = CGSize(width: sourceSize.width * pixelAspect, height: sourceSize.height)
+        // Fit inside the box (e.g. 3840×2160) keeping the aspect ratio: never stretched, never padded.
+        let outputSize = options.targetBox.map { Geometry.fit(displaySize, in: $0) } ?? Geometry.even(displaySize)
         var kind = options.scaler
         if outputSize == Geometry.even(sourceSize) {
             if options.skipIfAlreadyHEVC && sourceIsHEVC && options.maxSeconds == nil {
@@ -125,10 +137,11 @@ public final class Converter {
             kind = .none
         } else if kind == .none {
             kind = .lanczos
-        } else if kind == .ml && outputSize.width < sourceSize.width {
-            // super resolution only goes up
+        } else if kind == .ml && (outputSize.width < sourceSize.width || pixelAspect != 1) {
+            // super resolution only goes up, by the same factor in both directions
             kind = .lanczos
         }
+        if pixelAspect != 1 { log(String(format: "Non-square pixels (%.3f:1), output is square-pixel", pixelAspect)) }
 
         let scaler: FrameScaler
         switch kind {
