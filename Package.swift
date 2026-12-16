@@ -5,12 +5,15 @@ let package = Package(
     name: "Video",
     platforms: [.macOS(.v26)],
     products: [
+        .executable(name: "Video", targets: ["VideoApp"]),
         .executable(name: "hevcconvert", targets: ["hevcconvert"]),
         .library(name: "ConverterCore", targets: ["ConverterCore"]),
     ],
     targets: [
         // The conversion engine. The SwiftUI app (step 2) will reuse this.
         .target(name: "ConverterCore"),
+        // The SwiftUI app. Package it with scripts/make-app.sh.
+        .executableTarget(name: "VideoApp", dependencies: ["ConverterCore"]),
         // Step 1 prototype: a command-line front end for the engine.
         .executableTarget(name: "hevcconvert", dependencies: ["ConverterCore"]),
     ],

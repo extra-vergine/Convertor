@@ -6,7 +6,8 @@ import VideoToolbox
 public struct ConversionOptions: Sendable {
     /// Output is fit inside this box, keeping the aspect ratio. `nil` keeps the source size.
     public var targetBox: CGSize? = CGSize(width: 3840, height: 2160)
-    public var scaler: ScalerKind = .ml
+    /// Lanczos by default: Apple's ML upscaler is ~50x slower (1.3 vs 67 fps, 1080p to 4K, M5 Ultra).
+    public var scaler: ScalerKind = .lanczos
     /// HEVC constant quality, 0.0 (smallest) to 1.0 (best).
     public var quality: Double = 0.65
     /// Convert only the first N seconds (handy for quick comparisons).
@@ -157,6 +158,7 @@ public final class Converter {
                 group.addTask {
                     var count = 0
                     while let sample = videoOutput.copyNextSampleBuffer() {
+                        try Task.checkCancellation()
                         guard let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
                         let time = CMSampleBufferGetPresentationTimeStamp(sample)
                         let scaled = try await scaler.scale(buffer, time: time)
@@ -189,6 +191,7 @@ public final class Converter {
         } catch {
             reader.cancelReading()
             writer.cancelWriting()
+            try? FileManager.default.removeItem(at: output)
             throw error
         }
 

@@ -5,7 +5,7 @@ let usage = """
 Usage: hevcconvert <input> [options]
 
   -o, --output <file>     Output file (.mov or .mp4). Default: <input>-<scaler>.mov next to the input
-  --scaler ml|lanczos|none  How to upscale (default: ml, Apple's ML super resolution)
+  --scaler ml|lanczos|none  How to upscale (default: lanczos; ml = Apple's ML super resolution, slow)
   --keep-size             Don't upscale; just convert to HEVC
   --quality <0.0-1.0>     HEVC quality (default: 0.65)
   --seconds <n>           Only convert the first n seconds (for quick tests)

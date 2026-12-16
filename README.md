@@ -3,17 +3,28 @@
 A small, simple video converter for Apple Silicon: drop in a file, pick a preset, get HEVC out.
 Encoding runs on the Media Engine; upscaling to 4K uses Apple's ML super resolution where possible.
 
-## Status: step 1 prototype
+## The app
 
-`hevcconvert` is a command-line test bench for the conversion engine (`ConverterCore`).
-The SwiftUI app comes in step 2 and reuses the same engine.
+```sh
+scripts/make-app.sh --install   # builds build/Video.app and copies it to /Applications
+```
+
+Drop videos on the window (or click Choose…), pick a preset, and the result lands next to the
+original, e.g. `Holiday (4K HEVC).mov`. Files run one after another.
+
+- **HEVC, 4K**: upscales to fit 3840×2160 (Lanczos on the GPU), encodes on the Media Engine.
+- **HEVC, same size**: encodes on the Media Engine without resizing.
 
 Requires macOS 26 and Xcode 26 (Swift 6.2).
 
+## Command-line test bench
+
+`hevcconvert` drives the same engine (`ConverterCore`) from the terminal.
+
 ```sh
 swift build -c release
-.build/release/hevcconvert ~/Movies/clip.mp4                      # 4K, ML super resolution
-.build/release/hevcconvert ~/Movies/clip.mp4 --scaler lanczos     # 4K, classic GPU scaling
+.build/release/hevcconvert ~/Movies/clip.mp4                      # 4K, Lanczos on the GPU
+.build/release/hevcconvert ~/Movies/clip.mp4 --scaler ml          # 4K, Apple ML super resolution (slow)
 .build/release/hevcconvert ~/Movies/clip.mp4 --keep-size          # HEVC only, same size
 scripts/compare.sh ~/Movies/clip.mp4 20                           # first 20 s with each scaler
 ```
@@ -30,6 +41,18 @@ scripts/compare.sh ~/Movies/clip.mp4 20                           # first 20 s w
      1080p or ML is unavailable.
 3. **Encode** HEVC with `AVAssetWriter`, requiring the hardware encoder (constant quality, BT.709).
 4. **Audio** is copied untouched (re-encoded to AAC only if the container can't hold it).
+
+## Speed (M5 Ultra, 20 s of 1080p, step 1 test)
+
+| Mode | Speed |
+| --- | --- |
+| HEVC, same size | 248 fps |
+| 4K, Lanczos | 67 fps |
+| 4K, Apple ML | 1.3 fps |
+
+The Media Engine encoder is the limit for 4K (4× the pixels of 1080p), so Lanczos is nearly free.
+Apple's ML upscaler only supports 4× on this Mac, so 1080p goes to 8K and back down; it is not
+used by the app's presets.
 
 ## Known limits of the prototype
 
