@@ -2,10 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "Video",
+    name: "Convertor",
     platforms: [.macOS(.v26)],
     products: [
-        .executable(name: "Video", targets: ["VideoApp"]),
+        .executable(name: "Convertor", targets: ["VideoApp"]),
         .executable(name: "hevcconvert", targets: ["hevcconvert"]),
         .library(name: "ConverterCore", targets: ["ConverterCore"]),
     ],

@@ -3,12 +3,12 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @main
-struct VideoApp: App {
+struct ConvertorApp: App {
     @State private var queue = ConversionQueue()
     @State private var monitor = SystemMonitor()
 
     var body: some Scene {
-        Window("Video", id: "main") {
+        Window("Convertor", id: "main") {
             ContentView()
                 .environment(queue)
                 .environment(monitor)

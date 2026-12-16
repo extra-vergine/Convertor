@@ -1,4 +1,4 @@
-# Video
+# Convertor
 
 A small, simple video converter for Apple Silicon: drop in a file, pick a preset, get HEVC out.
 Encoding runs on the Media Engine; upscaling to 4K uses Apple's ML super resolution where possible.
@@ -6,7 +6,7 @@ Encoding runs on the Media Engine; upscaling to 4K uses Apple's ML super resolut
 ## The app
 
 ```sh
-scripts/make-app.sh --install   # builds build/Video.app and copies it to /Applications
+scripts/make-app.sh --install   # builds build/Convertor.app and copies it to /Applications
 ```
 
 Drop videos on the window (or click Choose…), pick a preset, and the result lands next to the
