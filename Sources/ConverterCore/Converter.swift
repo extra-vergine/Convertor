@@ -268,7 +268,18 @@ public final class Converter {
             await writer.finishWriting()
             if writer.status != .completed { throw ConverterError.writer(writer.error) }
             try await Self.verify(temporary, expectedDuration: timeRange.duration.seconds, frames: frames)
+            var subtitlesEmbedded = FFmpeg.isAvailable
+            do {
+                try await Self.addSubtitles(from: input, to: temporary, log: log)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                // Subtitles are a bonus: never lose a finished conversion over them.
+                log("Couldn't add subtitles (\(error.localizedDescription)); copying subtitle files instead.")
+                subtitlesEmbedded = false
+            }
             try fileManager.moveItem(at: temporary, to: output)
+            if !subtitlesEmbedded { Self.copySidecarSubtitles(from: input, to: output) }
         } catch {
             reader.cancelReading()
             if writer.status == .writing { writer.cancelWriting() }
@@ -282,6 +293,62 @@ public final class Converter {
         let bytes = (try? fileManager.attributesOfItem(atPath: output.path)[.size] as? Int64) ?? 0
         return ConversionReport(scalerUsed: kind, sourceSize: sourceSize, outputSize: scaler.outputSize,
                                 frames: frames, seconds: Date().timeIntervalSince(started), outputBytes: bytes)
+    }
+
+    /// Subtitle files next to the movie: "Film.srt", "Film.en.srt", "Film.eng.forced.srt", "Film.de.vtt".
+    static func sidecarSubtitles(for input: URL) -> [FFmpeg.Subtitle] {
+        let base = input.deletingPathExtension().lastPathComponent
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: input.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? []
+        return files.compactMap { file in
+            guard ["srt", "vtt"].contains(file.pathExtension.lowercased()) else { return nil }
+            let name = file.deletingPathExtension().lastPathComponent
+            guard name == base || name.hasPrefix(base + ".") else { return nil }
+            let language = name.dropFirst(base.count).split(separator: ".")
+                .lazy.compactMap { FFmpeg.alpha3(String($0)) }.first
+            return FFmpeg.Subtitle(file: file, stream: nil, language: language)
+        }
+        .sorted { $0.file.lastPathComponent < $1.file.lastPathComponent }
+    }
+
+    /// Adds subtitles from inside the source (MKV text tracks) and from .srt/.vtt files beside it,
+    /// as switchable tracks. Without FFmpeg, .srt/.vtt files are copied next to the output instead.
+    private static func addSubtitles(from input: URL, to movie: URL, log: (String) -> Void) async throws {
+        let sidecars = sidecarSubtitles(for: input)
+        guard FFmpeg.isAvailable else {
+            if !sidecars.isEmpty { log("FFmpeg isn't installed, so subtitle files are copied beside the output.") }
+            return
+        }
+        let (inside, skipped) = try await FFmpeg.subtitleTracks(in: input)
+        if !skipped.isEmpty {
+            log("Left out image subtitles a .mov can't hold: \(skipped.joined(separator: ", "))")
+        }
+        let all = inside + sidecars
+        guard !all.isEmpty else { return }
+        let withSubtitles = movie.deletingLastPathComponent()
+            .appendingPathComponent(".\(movie.deletingPathExtension().lastPathComponent).subs.mov")
+        try? FileManager.default.removeItem(at: withSubtitles)
+        do {
+            try await FFmpeg.addSubtitles(all, to: movie, output: withSubtitles)
+            _ = try FileManager.default.replaceItemAt(movie, withItemAt: withSubtitles)
+            log("Added \(all.count) subtitle track(s).")
+        } catch {
+            try? FileManager.default.removeItem(at: withSubtitles)
+            throw error
+        }
+    }
+
+    /// Copies "Film.en.srt" to "Film (4K HEVC).en.srt" when subtitles couldn't be embedded.
+    static func copySidecarSubtitles(from input: URL, to output: URL) {
+        let base = input.deletingPathExtension().lastPathComponent
+        let outBase = output.deletingPathExtension().lastPathComponent
+        for subtitle in sidecarSubtitles(for: input) {
+            let rest = subtitle.file.lastPathComponent.dropFirst(base.count)
+            let target = output.deletingLastPathComponent().appendingPathComponent(outBase + rest)
+            if !FileManager.default.fileExists(atPath: target.path) {
+                try? FileManager.default.copyItem(at: subtitle.file, to: target)
+            }
+        }
     }
 
     private static func checkSpace(in folder: URL, needed: Int64) throws {

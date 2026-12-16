@@ -30,6 +30,7 @@ public enum FFmpeg {
             var codec_name: String?
             var channels: Int?
             var disposition: Disposition?
+            var tags: [String: String]?
         }
         var streams: [Stream]
     }
@@ -38,6 +39,67 @@ public enum FFmpeg {
     private static let videoCodecs: Set<String> = ["h264", "hevc", "av1", "mpeg4", "mpeg2video", "prores"]
     /// Audio codecs AVFoundation reads directly from a MOV.
     private static let copyableAudio: Set<String> = ["aac", "ac3", "eac3", "alac", "mp3", "pcm_s16le", "pcm_s24le"]
+
+    /// A subtitle to put into the output as a switchable (soft) track.
+    struct Subtitle {
+        var file: URL
+        /// Stream index inside `file`, or nil for a whole .srt/.vtt file.
+        var stream: Int?
+        /// ISO 639-2 code such as "eng", if known.
+        var language: String?
+    }
+
+    private static let textSubtitleCodecs: Set<String> = ["subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"]
+
+    /// Text subtitle tracks inside a file. Image subtitles (PGS, VobSub) can't go into a MOV and
+    /// are reported in `skipped`.
+    static func subtitleTracks(in input: URL) async throws -> (tracks: [Subtitle], skipped: [String]) {
+        guard let ffprobe = tool("ffprobe") else { return ([], []) }
+        let json = try await run(ffprobe, ["-v", "error", "-show_streams", "-of", "json", input.path])
+        let streams = try JSONDecoder().decode(Probe.self, from: json).streams.filter { $0.codec_type == "subtitle" }
+        var tracks: [Subtitle] = []
+        var skipped: [String] = []
+        for stream in streams {
+            let codec = stream.codec_name ?? "unknown"
+            if textSubtitleCodecs.contains(codec) {
+                tracks.append(Subtitle(file: input, stream: stream.index, language: alpha3(stream.tags?["language"])))
+            } else {
+                skipped.append(codec)
+            }
+        }
+        return (tracks, skipped)
+    }
+
+    /// Converts "en", "de", "eng" … to the three-letter code MOV files use.
+    static func alpha3(_ code: String?) -> String? {
+        guard let code = code?.lowercased(), code.count == 2 || code.count == 3, code != "und" else { return nil }
+        let language = Locale.LanguageCode(code)
+        guard language.isISOLanguage else { return nil }
+        return language.identifier(.alpha3)
+    }
+
+    /// Copies `movie` with the subtitles added as soft tracks (everything else stream-copied).
+    static func addSubtitles(_ subtitles: [Subtitle], to movie: URL, output: URL) async throws {
+        guard let ffmpeg = tool("ffmpeg") else { throw ConverterError.ffmpegMissing("srt") }
+        var inputs: [URL] = [movie]
+        var arguments = ["-nostdin", "-hide_banner", "-v", "error", "-y", "-i", movie.path]
+        for subtitle in subtitles where !inputs.contains(subtitle.file) {
+            inputs.append(subtitle.file)
+            arguments += ["-i", subtitle.file.path]
+        }
+        arguments += ["-map", "0"]
+        for subtitle in subtitles {
+            let n = inputs.firstIndex(of: subtitle.file)!
+            arguments += ["-map", subtitle.stream.map { "\(n):\($0)" } ?? "\(n):s:0"]
+        }
+        arguments += ["-c", "copy", "-c:s", "mov_text"]
+        for (i, subtitle) in subtitles.enumerated() {
+            if let language = subtitle.language { arguments += ["-metadata:s:s:\(i)", "language=\(language)"] }
+        }
+        arguments += ["-map_metadata", "0", "-f", "mov", output.path]
+        _ = try await run(ffmpeg, arguments)
+        try Task.checkCancellation()
+    }
 
     static func remux(_ input: URL, to output: URL) async throws {
         guard let ffmpeg = tool("ffmpeg"), let ffprobe = tool("ffprobe") else {
