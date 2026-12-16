@@ -186,7 +186,8 @@ public final class Converter {
         // MARK: Free space
         // Rough upper bound for the output; refuse to start rather than fill the drive mid-film.
         let upscaling = scaler.outputSize.width * scaler.outputSize.height > pictureSize.width * pictureSize.height * 1.2
-        let needed = max(Int64(Double(inputBytes) * (upscaling ? 3 : 1.5)), 1_000_000_000)
+        let pixelRatio = (scaler.outputSize.width * scaler.outputSize.height) / max(pictureSize.width * pictureSize.height, 1)
+        let needed = max(Int64(Double(inputBytes) * (upscaling ? min(max(pixelRatio * 0.75, 3), 12) : 1.5)), 1_000_000_000)
         try Self.checkSpace(in: folder, needed: needed)
 
         // MARK: Reader

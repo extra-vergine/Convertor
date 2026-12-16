@@ -6,7 +6,7 @@ import SwiftUI
 /// each file added with it, so changing them later doesn't affect files already in the queue.
 struct CustomSettings: Codable, Equatable {
     enum Size: String, Codable, CaseIterable, Identifiable {
-        case original, hd720, hd1080, qhd1440, uhd4k
+        case original, hd720, hd1080, qhd1440, uhd4k, uhd8k
         var id: Self { self }
 
         var title: String {
@@ -16,6 +16,7 @@ struct CustomSettings: Codable, Equatable {
             case .hd1080: "1080p (1920×1080)"
             case .qhd1440: "1440p (2560×1440)"
             case .uhd4k: "4K (3840×2160)"
+            case .uhd8k: "8K (7680×4320)"
             }
         }
 
@@ -26,6 +27,7 @@ struct CustomSettings: Codable, Equatable {
             case .hd1080: "1080p"
             case .qhd1440: "1440p"
             case .uhd4k: "4K"
+            case .uhd8k: "8K"
             }
         }
 
@@ -37,6 +39,7 @@ struct CustomSettings: Codable, Equatable {
             case .hd1080: CGSize(width: 1920, height: 1080)
             case .qhd1440: CGSize(width: 2560, height: 1440)
             case .uhd4k: CGSize(width: 3840, height: 2160)
+            case .uhd8k: CGSize(width: 7680, height: 4320)
             }
         }
     }
