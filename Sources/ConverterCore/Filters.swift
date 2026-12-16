@@ -143,8 +143,9 @@ final class TemporalDenoiseFilter: FrameFilter {
         guard VTTemporalNoiseFilterConfiguration.isSupported else {
             throw ConverterError.filter("this Mac doesn't support Apple's noise filter")
         }
-        let minimum = VTTemporalNoiseFilterConfiguration.minimumDimensions
+        let minimum = VTTemporalNoiseFilterConfiguration.minimumDimensions ?? CMVideoDimensions(width: 1, height: 1)
         let maximum = VTTemporalNoiseFilterConfiguration.maximumDimensions
+            ?? CMVideoDimensions(width: .max, height: .max)
         guard width >= Int(minimum.width), height >= Int(minimum.height),
               width <= Int(maximum.width), height <= Int(maximum.height) else {
             throw ConverterError.filter("\(width)x\(height) is outside the noise filter's range "
@@ -152,12 +153,12 @@ final class TemporalDenoiseFilter: FrameFilter {
         }
         guard let configuration = VTTemporalNoiseFilterConfiguration(
             frameWidth: width, frameHeight: height,
-            sourcePixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange) else {
+            sourcePixelFormat: kCVPixelFormatType_Lossless_420YpCbCr8BiPlanarVideoRange) else {
             throw ConverterError.filter("noise filter configuration was refused")
         }
         self.strength = strength
-        previousCount = configuration.previousFrameCount
-        nextCount = configuration.nextFrameCount
+        previousCount = configuration.previousFrameCount ?? 0
+        nextCount = configuration.nextFrameCount ?? 0
         var sourceAttributes = configuration.sourcePixelBufferAttributes as [String: Any]
         sourceAttributes[kCVPixelBufferWidthKey as String] = width
         sourceAttributes[kCVPixelBufferHeightKey as String] = height

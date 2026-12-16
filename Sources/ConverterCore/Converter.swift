@@ -317,6 +317,7 @@ public final class Converter {
                     AVNumberOfChannelsKey: 2,
                     AVSampleRateKey: 48_000,
                     AVEncoderBitRateKey: options.audioBitrate,
+                    AVEncoderBitRateStrategyKey: AVAudioBitRateStrategy_Constant,
                 ])
                 reader.add(out)
                 writer.add(aac)
@@ -511,6 +512,7 @@ public final class Converter {
         let input = AVAssetWriterInput(mediaType: .audio, outputSettings: copy ? nil : [
             AVFormatIDKey: kAudioFormatMPEG4AAC, AVNumberOfChannelsKey: 2, AVSampleRateKey: 48_000,
             AVEncoderBitRateKey: options.audioBitrate,
+                    AVEncoderBitRateStrategyKey: AVAudioBitRateStrategy_Constant,
         ], sourceFormatHint: copy ? format : nil)
         input.expectsMediaDataInRealTime = false
         writer.add(input)
