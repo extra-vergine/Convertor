@@ -11,6 +11,7 @@ public enum ConverterError: LocalizedError {
     case verificationFailed(String)
     case ffmpeg(String)
     case ffmpegMissing(String)
+    case filter(String)
     case outputExists(URL)
     case pixelBuffer(CVReturn)
     case videoToolbox(String, OSStatus)
@@ -28,6 +29,7 @@ public enum ConverterError: LocalizedError {
         case .skipped(let why): return "Skipped: \(why)."
         case .verificationFailed(let why): return "The converted file failed its check: \(why)."
         case .ffmpegMissing(let ext): return "FFmpeg is needed for .\(ext) files and isn't in this build of Convertor. Build it with scripts/build-ffmpeg.sh, rebuild the app, then Retry Failed."
+        case .filter(let message): return "Filter problem: \(message)"
         case .ffmpeg(let message): return "FFmpeg couldn't read the file: \(message)"
         case .outputExists(let url): return "\(url.path) already exists."
         case .pixelBuffer(let status): return "Could not allocate a pixel buffer (CVReturn \(status))."
@@ -85,6 +87,7 @@ final class BufferPool {
 /// Hardware pixel copy, format conversion and (simple) scaling via VideoToolbox.
 final class PixelTransfer {
     private let session: VTPixelTransferSession
+    private let crop: CGRect?
 
     /// `crop`: the part of each source frame to use, in pixels from the top left (nil = all of it).
     init(crop: CGRect? = nil) throws {
@@ -93,18 +96,30 @@ final class PixelTransfer {
         guard status == noErr, let session else {
             throw ConverterError.videoToolbox("VTPixelTransferSessionCreate", status)
         }
-        VTSessionSetProperty(session, key: kVTPixelTransferPropertyKey_ScalingMode, value: kVTScalingMode_Normal)
-        if let crop {
-            VTSessionSetProperty(session, key: kVTPixelTransferPropertyKey_SourceCropRectangle,
-                                 value: crop.dictionaryRepresentation)
-        }
+        // Cropping works through each frame's clean-aperture tag, which this mode honours.
+        VTSessionSetProperty(session, key: kVTPixelTransferPropertyKey_ScalingMode,
+                             value: crop == nil ? kVTScalingMode_Normal : kVTScalingMode_CropSourceToCleanAperture)
+        self.crop = crop
         self.session = session
     }
 
     func transfer(_ source: CVPixelBuffer, to destination: CVPixelBuffer) throws {
+        if let crop {
+            // Clean aperture = size + offset of its centre from the frame centre (y grows downward).
+            let width = CGFloat(CVPixelBufferGetWidth(source)), height = CGFloat(CVPixelBufferGetHeight(source))
+            let aperture: [String: Any] = [
+                kCVImageBufferCleanApertureWidthKey as String: crop.width,
+                kCVImageBufferCleanApertureHeightKey as String: crop.height,
+                kCVImageBufferCleanApertureHorizontalOffsetKey as String: crop.midX - width / 2,
+                kCVImageBufferCleanApertureVerticalOffsetKey as String: crop.midY - height / 2,
+            ]
+            CVBufferSetAttachment(source, kCVImageBufferCleanApertureKey, aperture as CFDictionary, .shouldPropagate)
+        }
         let status = VTPixelTransferSessionTransferImage(session, from: source, to: destination)
         guard status == noErr else { throw ConverterError.videoToolbox("VTPixelTransferSessionTransferImage", status) }
         CVBufferPropagateAttachments(source, destination)
+        // The output is already cropped; don't let the tag reach the file.
+        if crop != nil { CVBufferRemoveAttachment(destination, kCVImageBufferCleanApertureKey) }
     }
 
     deinit { VTPixelTransferSessionInvalidate(session) }

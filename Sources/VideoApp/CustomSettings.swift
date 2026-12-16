@@ -54,8 +54,26 @@ struct CustomSettings: Codable, Equatable {
     var container: Container = .mov
     var audio: AudioMode = .keep
     var subtitles = true
-    /// Optional so settings saved before this option existed still load (nil = on).
+    /// Optional so settings saved before these options existed still load.
     var cropBars: Bool?
+    var decomb: DeinterlaceMode?
+    /// 0 = off, else Apple's noise filter strength.
+    var denoiseStrength: Double?
+    /// AAC kbit/s when audio is encoded.
+    var audioKbps: Int?
+
+    var deinterlace: DeinterlaceMode {
+        get { decomb ?? .auto }
+        set { decomb = newValue }
+    }
+    var denoise: Double {
+        get { denoiseStrength ?? 0 }
+        set { denoiseStrength = newValue }
+    }
+    var audioBitrate: Int {
+        get { audioKbps ?? 256 }
+        set { audioKbps = newValue }
+    }
     var removesBlackBars: Bool {
         get { cropBars ?? true }
         set { cropBars = newValue }
@@ -70,11 +88,13 @@ struct CustomSettings: Codable, Equatable {
         var parts = [size.title, "quality \(Int((quality * 100).rounded()))", ".\(container.rawValue)"]
         switch audio {
         case .keep: parts.append("audio kept")
-        case .aacStereo: parts.append("stereo AAC")
+        case .aacStereo: parts.append("stereo AAC \(audioBitrate)k")
         case .none: parts.append("no audio")
         }
         parts.append(subtitles ? "subtitles" : "no subtitles")
         if !removesBlackBars { parts.append("black bars kept") }
+        if denoise > 0 { parts.append("de-noise") }
+        if deinterlace == .always { parts.append("de-comb") }
         if let outputFolder { parts.append("→ \(URL(fileURLWithPath: outputFolder).lastPathComponent)") }
         return parts.joined(separator: " · ")
     }
@@ -128,6 +148,23 @@ struct CustomSettingsView: View {
                     Text("Stereo AAC").tag(AudioMode.aacStereo)
                     Text("No audio").tag(AudioMode.none)
                 }
+                if settings.audio != .none {
+                    Picker("Audio bit rate", selection: $settings.audioBitrate) {
+                        ForEach([96, 128, 160, 192, 256, 320, 384, 512, 640], id: \.self) { Text("\($0) kbit/s").tag($0) }
+                    }
+                    .help("Used whenever audio is encoded to AAC (Stereo AAC, or tracks that can't be copied). 320+ is for 5.1.")
+                }
+                Picker("De-comb (interlaced video)", selection: $settings.deinterlace) {
+                    Text("Off").tag(DeinterlaceMode.off)
+                    Text("Auto (interlaced files only)").tag(DeinterlaceMode.auto)
+                    Text("Always").tag(DeinterlaceMode.always)
+                }
+                Picker("De-noise", selection: $settings.denoise) {
+                    Text("Off").tag(0.0)
+                    Text("Light").tag(0.25)
+                    Text("Medium").tag(0.5)
+                    Text("Strong").tag(0.8)
+                }
                 Toggle("Keep subtitles", isOn: $settings.subtitles)
                 Toggle("Remove black bars", isOn: $settings.removesBlackBars)
                 LabeledContent("Save to") {
@@ -157,7 +194,7 @@ struct CustomSettingsView: View {
             }
             .padding([.horizontal, .bottom], 20)
         }
-        .frame(width: 500, height: 480)
+        .frame(width: 520, height: 600)
     }
 
     private func chooseFolder() {

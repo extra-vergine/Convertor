@@ -10,6 +10,9 @@ Usage: hevcconvert <input> [options]
   --cpu-encoder           Encode on the CPU instead of the Media Engine
   --keep-bars             Don't crop black bars that are part of the picture
   --audio-only            Save just the main audio track as .m4a
+  --audio-kbps <n>        AAC bit rate when audio is encoded (default 256)
+  --decomb off|auto|always  Repair interlacing combs (default auto)
+  --denoise <0.0-1.0>     Apple's temporal noise filter strength (default off)
   --keep-size             Don't upscale; just convert to HEVC
   --quality <0.0-1.0>     HEVC quality (default: 0.65)
   --seconds <n>           Only convert the first n seconds (for quick tests)
@@ -40,6 +43,15 @@ while !arguments.isEmpty {
     case "--cpu-encoder": options.encoder = .cpu
     case "--keep-bars": options.cropBlackBars = false
     case "--audio-only": options.audioOnly = true
+    case "--audio-kbps":
+        guard let k = Int(value()), (32...1024).contains(k) else { fail("Audio kbit/s must be 32-1024") }
+        options.audioBitrate = k * 1000
+    case "--decomb":
+        guard let mode = DeinterlaceMode(rawValue: value()) else { fail("--decomb takes off, auto or always") }
+        options.deinterlace = mode
+    case "--denoise":
+        guard let d = Double(value()), (0...1).contains(d) else { fail("--denoise takes 0.0-1.0") }
+        options.denoise = d > 0 ? d : nil
     case "--keep-size": options.targetBox = nil; options.scaler = .none
     case "--quality":
         guard let q = Double(value()), (0...1).contains(q) else { fail("Quality must be 0.0-1.0") }

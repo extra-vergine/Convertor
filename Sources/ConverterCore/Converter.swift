@@ -47,6 +47,12 @@ public struct ConversionOptions: Sendable {
     public var cropBlackBars = true
     /// Write only the main audio track to an .m4a (AAC, or copied if it already is AAC/ALAC).
     public var audioOnly = false
+    /// AAC bit rate (bits/s) whenever audio is encoded rather than copied.
+    public var audioBitrate = 256_000
+    /// Repair combing from interlaced video.
+    public var deinterlace: DeinterlaceMode = .auto
+    /// Apple's temporal noise filter strength, 0...1; nil = off.
+    public var denoise: Double?
 
     public init() {}
 }
@@ -79,6 +85,7 @@ public final class Converter {
         var sourceIsHEVC = false
         var pixelAspect: CGFloat = 1
         var codedSize: CGSize?
+        var interlaced = false
         var asset = AVURLAsset(url: input)
         var remuxed: URL?
         defer { if let remuxed { try? fileManager.removeItem(at: remuxed) } }
@@ -115,6 +122,9 @@ public final class Converter {
             }
             sourceIsHEVC = CMFormatDescriptionGetMediaSubType(format) == kCMVideoCodecType_HEVC
             // naturalSize already includes the pixel aspect ratio; the decoder delivers the stored size.
+            if let fields = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_FieldCount) as? NSNumber {
+                interlaced = fields.intValue == 2
+            }
             let dimensions = CMVideoFormatDescriptionGetDimensions(format)
             if dimensions.width > 0, dimensions.height > 0 {
                 codedSize = CGSize(width: CGFloat(dimensions.width), height: CGFloat(dimensions.height))
@@ -186,6 +196,22 @@ public final class Converter {
             scaler = PassthroughScaler(size: sourceSize)
         }
         defer { scaler.finish() }
+
+        // MARK: Filters (before scaling, on the full decoded frame)
+        var filters: [FrameFilter] = []
+        if options.deinterlace == .always || (options.deinterlace == .auto && interlaced) {
+            log(interlaced ? "Interlaced video: de-combing" : "De-combing")
+            filters.append(try DecombFilter())
+        }
+        if let strength = options.denoise, strength > 0 {
+            do {
+                filters.append(try TemporalDenoiseFilter(width: Int(sourceSize.width), height: Int(sourceSize.height),
+                                                         strength: Float(strength)))
+                log(String(format: "De-noising (strength %.2f)", strength))
+            } catch {
+                log("De-noise skipped: \(error.localizedDescription)")
+            }
+        }
         log("Encoder: \(options.encoder == .mediaEngine ? "Media Engine" : "CPU (software)")")
         log("\(Int(sourceSize.width))x\(Int(sourceSize.height)) → \(Int(scaler.outputSize.width))x\(Int(scaler.outputSize.height)) using \(kind.rawValue)")
 
@@ -260,7 +286,7 @@ public final class Converter {
                     AVFormatIDKey: kAudioFormatMPEG4AAC,
                     AVNumberOfChannelsKey: 2,
                     AVSampleRateKey: 48_000,
-                    AVEncoderBitRateKey: 192_000,
+                    AVEncoderBitRateKey: options.audioBitrate,
                 ])
                 reader.add(out)
                 writer.add(aac)
@@ -281,17 +307,14 @@ public final class Converter {
                     var count = 0
                     let loopStart = Date()
                     var lastReport = Date.distantPast
-                    while let sample = autoreleasepool(invoking: { videoOutput.copyNextSampleBuffer() }) {
-                        try Task.checkCancellation()
-                        guard let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
-                        let time = CMSampleBufferGetPresentationTimeStamp(sample)
+                    func emit(_ buffer: CVPixelBuffer, _ time: CMTime) async throws {
                         let scaled = try await scaler.scale(buffer, time: time)
                         try await Self.waitUntilReady(videoInput, writer: writer)
                         guard adaptor.append(scaled, withPresentationTime: time) else {
                             throw ConverterError.writer(writer.error)
                         }
                         count += 1
-                        guard Date().timeIntervalSince(lastReport) >= 0.25 else { continue }
+                        guard Date().timeIntervalSince(lastReport) >= 0.25 else { return }
                         lastReport = Date()
                         let done = min(max((time - timeRange.start).seconds / max(timeRange.duration.seconds, 0.001), 0), 1)
                         let elapsed = Date().timeIntervalSince(loopStart)
@@ -299,6 +322,21 @@ public final class Converter {
                             fraction: done, frames: count,
                             fps: elapsed > 0 ? Double(count) / elapsed : 0,
                             secondsLeft: done > 0.01 && elapsed > 1 ? elapsed * (1 - done) / done : nil))
+                    }
+                    while let sample = autoreleasepool(invoking: { videoOutput.copyNextSampleBuffer() }) {
+                        try Task.checkCancellation()
+                        guard let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
+                        let time = CMSampleBufferGetPresentationTimeStamp(sample)
+                        for (filtered, filteredTime) in try await Self.run(filters, from: 0, on: [(buffer, time)]) {
+                            try await emit(filtered, filteredTime)
+                        }
+                    }
+                    // Filters that look ahead still hold the last few frames.
+                    for index in filters.indices {
+                        let rest = try await filters[index].flush()
+                        for (filtered, filteredTime) in try await Self.run(filters, from: index + 1, on: rest) {
+                            try await emit(filtered, filteredTime)
+                        }
                     }
                     videoInput.markAsFinished()
                     return count
@@ -427,7 +465,7 @@ public final class Converter {
         let format = try await track.load(.formatDescriptions).first
         let codec = format.map { CMFormatDescriptionGetMediaSubType($0) }
         let copy = options.audio == .keep && (codec == kAudioFormatMPEG4AAC || codec == kAudioFormatAppleLossless)
-        log(copy ? "Copying the audio as it is" : "Encoding the audio to AAC (stereo, 256 kbit/s)")
+        log(copy ? "Copying the audio as it is" : "Encoding the audio to AAC (stereo, \(options.audioBitrate / 1000) kbit/s)")
 
         let reader = try AVAssetReader(asset: asset)
         reader.timeRange = CMTimeRange(start: .zero, duration: duration)
@@ -442,7 +480,7 @@ public final class Converter {
         let writer = try AVAssetWriter(outputURL: temporary, fileType: .m4a)
         let input = AVAssetWriterInput(mediaType: .audio, outputSettings: copy ? nil : [
             AVFormatIDKey: kAudioFormatMPEG4AAC, AVNumberOfChannelsKey: 2, AVSampleRateKey: 48_000,
-            AVEncoderBitRateKey: 256_000,
+            AVEncoderBitRateKey: options.audioBitrate,
         ], sourceFormatHint: copy ? format : nil)
         input.expectsMediaDataInRealTime = false
         writer.add(input)
@@ -483,6 +521,18 @@ public final class Converter {
         let bytes = (try? fileManager.attributesOfItem(atPath: output.path)[.size] as? Int64) ?? 0
         return ConversionReport(scalerUsed: .none, sourceSize: .zero, outputSize: .zero, frames: 0,
                                 seconds: Date().timeIntervalSince(started), outputBytes: bytes)
+    }
+
+    /// Sends frames through filters[start...] in order.
+    private static func run(_ filters: [FrameFilter], from start: Int,
+                            on frames: [(CVPixelBuffer, CMTime)]) async throws -> [(CVPixelBuffer, CMTime)] {
+        var items = frames
+        for filter in filters.dropFirst(start) {
+            var next: [(CVPixelBuffer, CMTime)] = []
+            for (buffer, time) in items { next += try await filter.push(buffer, time: time) }
+            items = next
+        }
+        return items
     }
 
     private static func verify(_ url: URL, expectedDuration: Double, frames: Int) async throws {

@@ -53,6 +53,9 @@ enum Preset: String, CaseIterable, Identifiable, Codable {
             options.audio = custom.audio
             options.includeSubtitles = custom.subtitles
             options.cropBlackBars = custom.removesBlackBars
+            options.deinterlace = custom.deinterlace
+            options.denoise = custom.denoise > 0 ? custom.denoise : nil
+            options.audioBitrate = custom.audioBitrate * 1000
         case .uhd:
             options.targetBox = CGSize(width: 3840, height: 2160)
             options.scaler = settings.scaler
