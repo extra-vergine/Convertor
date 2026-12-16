@@ -14,6 +14,12 @@ struct ConvertorApp: App {
                 .environment(monitor)
         }
         .windowResizability(.contentSize)
+        .commands {
+            // Convertor's own About window, the same as in Vector and Inspector.
+            CommandGroup(replacing: .appInfo) {
+                Button("About Convertor") { AboutWindow.show() }
+            }
+        }
 
         Settings {
             SettingsView()

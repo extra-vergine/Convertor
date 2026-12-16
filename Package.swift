@@ -13,7 +13,8 @@ let package = Package(
         // The conversion engine. The SwiftUI app (step 2) will reuse this.
         .target(name: "ConverterCore"),
         // The SwiftUI app. Package it with scripts/make-app.sh.
-        .executableTarget(name: "VideoApp", dependencies: ["ConverterCore"]),
+        .executableTarget(name: "VideoApp", dependencies: ["ConverterCore"],
+                          resources: [.copy("Resources/About"), .copy("Resources/Fonts")]),
         // Step 1 prototype: a command-line front end for the engine.
         .executableTarget(name: "hevcconvert", dependencies: ["ConverterCore"]),
     ],

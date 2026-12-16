@@ -11,6 +11,16 @@ app="build/Convertor.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"
 cp "$bin/Convertor" "$app/Contents/MacOS/Convertor"
+# Resources (About artwork, Space Age font) go into Contents/Resources/<target>, where the app
+# looks first. Nothing may sit next to Contents, or code signing fails.
+mkdir -p "$app/Contents/Resources"
+for b in "$bin"/Convertor_*.bundle; do
+  [ -e "$b" ] || continue
+  target="$(basename "$b" .bundle)"; target="${target#Convertor_}"
+  src="$b"; [ -d "$b/Contents/Resources" ] && src="$b/Contents/Resources"
+  mkdir -p "$app/Contents/Resources/$target"
+  (cd "$src" && find . -mindepth 1 -maxdepth 1 ! -name Info.plist ! -name Contents -exec cp -R {} "$OLDPWD/$app/Contents/Resources/$target/" \;)
+done
 cp Support/Info.plist "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 echo "Built $app"
