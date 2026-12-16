@@ -11,6 +11,8 @@ public enum ScalerKind: String, CaseIterable, Sendable {
     case ml
     /// Classic Lanczos resampling on the GPU via Core Image.
     case lanczos
+    /// The fixed-function scaler block next to the Media Engine (VTPixelTransferSession). Leaves the GPU idle.
+    case hardware
     /// Keep the original size.
     case none
 }
@@ -60,6 +62,29 @@ final class LanczosScaler: FrameScaler {
         let destination = try pool.makeBuffer()
         context.render(image, to: destination, bounds: CGRect(origin: .zero, size: outputSize), colorSpace: nil)
         CVBufferPropagateAttachments(buffer, destination)
+        return destination
+    }
+
+    func finish() {}
+}
+
+// MARK: - Fixed-function scaler hardware
+
+final class HardwareScaler: FrameScaler {
+    let outputSize: CGSize
+    private let pool: BufferPool
+    private let transfer: PixelTransfer
+
+    init(outputSize: CGSize) throws {
+        self.outputSize = outputSize
+        pool = try BufferPool(width: Int(outputSize.width), height: Int(outputSize.height),
+                              pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+        transfer = try PixelTransfer()
+    }
+
+    func scale(_ buffer: CVPixelBuffer, time: CMTime) async throws -> CVPixelBuffer {
+        let destination = try pool.makeBuffer()
+        try transfer.transfer(buffer, to: destination)
         return destination
     }
 

@@ -29,12 +29,13 @@ enum Preset: String, CaseIterable, Identifiable {
         }
     }
 
-    var options: ConversionOptions {
+    func options(settings: EngineSettings) -> ConversionOptions {
         var options = ConversionOptions()
+        options.encoder = settings.encoder
         switch self {
         case .uhd:
             options.targetBox = CGSize(width: 3840, height: 2160)
-            options.scaler = .lanczos
+            options.scaler = settings.scaler
         case .sameSize:
             options.targetBox = nil
             options.scaler = .none
@@ -54,14 +55,17 @@ final class Job: Identifiable {
     let input: URL
     let output: URL
     let preset: Preset
+    let settings: EngineSettings
     var state: State = .waiting
     var progress: Double = 0
+    var live: ConversionProgress?
     var summary = ""
     var task: Task<Void, Never>?
 
-    init(input: URL, preset: Preset) {
+    init(input: URL, preset: Preset, settings: EngineSettings) {
         self.input = input
         self.preset = preset
+        self.settings = settings
         output = Job.freeOutputURL(for: input, suffix: preset.fileSuffix)
     }
 
@@ -91,11 +95,13 @@ final class ConversionQueue {
     var preset: Preset = Preset(rawValue: UserDefaults.standard.string(forKey: "preset") ?? "") ?? .uhd {
         didSet { UserDefaults.standard.set(preset.rawValue, forKey: "preset") }
     }
-    private var isRunning = false
+    private(set) var isRunning = false
+
+    var runningJob: Job? { jobs.first { $0.state == .running } }
 
     func add(_ urls: [URL]) {
         for url in urls where !url.hasDirectoryPath {
-            jobs.append(Job(input: url, preset: preset))
+            jobs.append(Job(input: url, preset: preset, settings: .current))
         }
         runNext()
     }
@@ -111,14 +117,14 @@ final class ConversionQueue {
         job.task = Task {
             do {
                 let report = try await Converter().convert(
-                    input: job.input, output: job.output, options: job.preset.options,
-                    progress: { fraction in Task { @MainActor in job.progress = fraction } })
+                    input: job.input, output: job.output, options: job.preset.options(settings: job.settings),
+                    progress: { p in Task { @MainActor in job.progress = p.fraction; job.live = p } })
                 job.progress = 1
                 job.state = .done
-                job.summary = String(format: "%d×%d · %.0f MB · %.0f s (%.0f fps)",
+                job.summary = String(format: "%d×%d · %.0f MB · %.0f s (%.0f fps) · %@",
                                      Int(report.outputSize.width), Int(report.outputSize.height),
                                      Double(report.outputBytes) / 1_000_000, report.seconds,
-                                     report.framesPerSecond)
+                                     report.framesPerSecond, job.settings.shortDescription(upscaled: job.preset == .uhd))
             } catch is CancellationError {
                 job.state = .cancelled
             } catch {

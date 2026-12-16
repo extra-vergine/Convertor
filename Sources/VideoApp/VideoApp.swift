@@ -5,18 +5,25 @@ import UniformTypeIdentifiers
 @main
 struct VideoApp: App {
     @State private var queue = ConversionQueue()
+    @State private var monitor = SystemMonitor()
 
     var body: some Scene {
         Window("Video", id: "main") {
             ContentView()
                 .environment(queue)
+                .environment(monitor)
         }
         .windowResizability(.contentSize)
+
+        Settings {
+            SettingsView()
+        }
     }
 }
 
 struct ContentView: View {
     @Environment(ConversionQueue.self) private var queue
+    @Environment(SystemMonitor.self) private var monitor
     @State private var isTargeted = false
     @State private var isImporting = false
 
@@ -36,6 +43,10 @@ struct ContentView: View {
 
             dropZone
 
+            if let job = queue.runningJob {
+                MonitorView(job: job, monitor: monitor)
+            }
+
             if !queue.jobs.isEmpty {
                 List(queue.jobs) { JobRow(job: $0) }
                     .listStyle(.inset)
@@ -49,6 +60,9 @@ struct ContentView: View {
         }
         .padding(20)
         .frame(width: 520)
+        .onChange(of: queue.runningJob?.id, initial: true) { _, running in
+            if running != nil { monitor.start() } else { monitor.stop() }
+        }
         .fileImporter(isPresented: $isImporting, allowedContentTypes: [.movie], allowsMultipleSelection: true) {
             if case .success(let urls) = $0 { queue.add(urls) }
         }

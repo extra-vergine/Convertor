@@ -3,6 +3,23 @@ import CoreMedia
 import Foundation
 import VideoToolbox
 
+/// Which chip encodes the HEVC stream.
+public enum EncoderKind: String, CaseIterable, Sendable {
+    /// The Media Engine. Conversion fails rather than silently using the CPU.
+    case mediaEngine
+    /// Apple's software encoder on the CPU (much slower; mainly for comparison).
+    case cpu
+}
+
+public struct ConversionProgress: Sendable {
+    public var fraction: Double
+    public var frames: Int
+    /// Average frames per second since the start.
+    public var fps: Double
+    /// Estimated seconds left, once there is enough data.
+    public var secondsLeft: Double?
+}
+
 public struct ConversionOptions: Sendable {
     /// Output is fit inside this box, keeping the aspect ratio. `nil` keeps the source size.
     public var targetBox: CGSize? = CGSize(width: 3840, height: 2160)
@@ -10,6 +27,7 @@ public struct ConversionOptions: Sendable {
     public var scaler: ScalerKind = .lanczos
     /// HEVC constant quality, 0.0 (smallest) to 1.0 (best).
     public var quality: Double = 0.65
+    public var encoder: EncoderKind = .mediaEngine
     /// Convert only the first N seconds (handy for quick comparisons).
     public var maxSeconds: Double?
 
@@ -31,7 +49,7 @@ public final class Converter {
 
     public func convert(input: URL, output: URL, options: ConversionOptions,
                         log: @escaping @Sendable (String) -> Void = { _ in },
-                        progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> ConversionReport {
+                        progress: @escaping @Sendable (ConversionProgress) -> Void = { _ in }) async throws -> ConversionReport {
         guard !FileManager.default.fileExists(atPath: output.path) else { throw ConverterError.outputExists(output) }
         let started = Date()
 
@@ -58,7 +76,8 @@ public final class Converter {
         } else if kind == .none {
             kind = .lanczos
         } else if kind == .ml && outputSize.width < sourceSize.width {
-            kind = .lanczos // super resolution only goes up
+            // super resolution only goes up
+            kind = .lanczos
         }
 
         let scaler: FrameScaler
@@ -73,10 +92,13 @@ public final class Converter {
             }
         case .lanczos:
             scaler = try LanczosScaler(outputSize: outputSize)
+        case .hardware:
+            scaler = try HardwareScaler(outputSize: outputSize)
         case .none:
             scaler = PassthroughScaler(size: sourceSize)
         }
         defer { scaler.finish() }
+        log("Encoder: \(options.encoder == .mediaEngine ? "Media Engine" : "CPU (software)")")
         log("\(Int(sourceSize.width))x\(Int(sourceSize.height)) → \(Int(scaler.outputSize.width))x\(Int(scaler.outputSize.height)) using \(kind.rawValue)")
 
         // MARK: Reader
@@ -96,10 +118,10 @@ public final class Converter {
             AVVideoCodecKey: AVVideoCodecType.hevc,
             AVVideoWidthKey: Int(scaler.outputSize.width),
             AVVideoHeightKey: Int(scaler.outputSize.height),
-            // Insist on the Media Engine; never silently fall back to a software encoder.
-            AVVideoEncoderSpecificationKey: [
-                kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder as String: true,
-            ],
+            // Media Engine: insist on it, never silently fall back to a software encoder.
+            AVVideoEncoderSpecificationKey: options.encoder == .mediaEngine
+                ? [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder as String: true]
+                : [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: false],
             AVVideoCompressionPropertiesKey: [
                 AVVideoQualityKey: options.quality,
                 AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main_AutoLevel as String,
@@ -157,6 +179,7 @@ public final class Converter {
             frames = try await withThrowingTaskGroup(of: Int.self) { group in
                 group.addTask {
                     var count = 0
+                    let loopStart = Date()
                     while let sample = videoOutput.copyNextSampleBuffer() {
                         try Task.checkCancellation()
                         guard let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
@@ -167,8 +190,12 @@ public final class Converter {
                             throw ConverterError.writer(writer.error)
                         }
                         count += 1
-                        let done = (time - timeRange.start).seconds / max(timeRange.duration.seconds, 0.001)
-                        progress(min(max(done, 0), 1))
+                        let done = min(max((time - timeRange.start).seconds / max(timeRange.duration.seconds, 0.001), 0), 1)
+                        let elapsed = Date().timeIntervalSince(loopStart)
+                        progress(ConversionProgress(
+                            fraction: done, frames: count,
+                            fps: elapsed > 0 ? Double(count) / elapsed : 0,
+                            secondsLeft: done > 0.01 && elapsed > 1 ? elapsed * (1 - done) / done : nil))
                     }
                     videoInput.markAsFinished()
                     return count
@@ -195,7 +222,6 @@ public final class Converter {
             throw error
         }
 
-        progress(1)
         let bytes = (try? FileManager.default.attributesOfItem(atPath: output.path)[.size] as? Int64) ?? 0
         return ConversionReport(scalerUsed: kind, sourceSize: sourceSize, outputSize: scaler.outputSize,
                                 frames: frames, seconds: Date().timeIntervalSince(started), outputBytes: bytes)

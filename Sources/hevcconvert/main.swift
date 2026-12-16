@@ -5,7 +5,9 @@ let usage = """
 Usage: hevcconvert <input> [options]
 
   -o, --output <file>     Output file (.mov or .mp4). Default: <input>-<scaler>.mov next to the input
-  --scaler ml|lanczos|none  How to upscale (default: lanczos; ml = Apple's ML super resolution, slow)
+  --scaler lanczos|hardware|ml|none  How to upscale (default: lanczos on the GPU;
+                          hardware = scaler block next to the Media Engine; ml = Apple's ML super resolution, slow)
+  --cpu-encoder           Encode on the CPU instead of the Media Engine
   --keep-size             Don't upscale; just convert to HEVC
   --quality <0.0-1.0>     HEVC quality (default: 0.65)
   --seconds <n>           Only convert the first n seconds (for quick tests)
@@ -33,6 +35,7 @@ while !arguments.isEmpty {
     case "--scaler":
         guard let kind = ScalerKind(rawValue: value()) else { fail("Unknown scaler.\n\n\(usage)") }
         options.scaler = kind
+    case "--cpu-encoder": options.encoder = .cpu
     case "--keep-size": options.targetBox = nil; options.scaler = .none
     case "--quality":
         guard let q = Double(value()), (0...1).contains(q) else { fail("Quality must be 0.0-1.0") }
@@ -56,8 +59,9 @@ do {
     let report = try await Converter().convert(
         input: input, output: output, options: options,
         log: { stderr.write(Data(($0 + "\n").utf8)) },
-        progress: { fraction in
-            stderr.write(Data(String(format: "\r%5.1f%%", fraction * 100).utf8))
+        progress: { p in
+            let eta = p.secondsLeft.map { String(format: "  ETA %.0fs", $0) } ?? ""
+            stderr.write(Data(String(format: "\r%5.1f%%  %.1f fps%@   ", p.fraction * 100, p.fps, eta).utf8))
         })
     stderr.write(Data("\n".utf8))
     let megabytes = Double(report.outputBytes) / 1_000_000

@@ -15,6 +15,11 @@ original, e.g. `Holiday (4K HEVC).mov`. Files run one after another.
 - **HEVC, 4K**: upscales to fit 3840×2160 (Lanczos on the GPU), encodes on the Media Engine.
 - **HEVC, same size**: encodes on the Media Engine without resizing.
 
+**Settings (⌘,)** choose the hardware: encode on the Media Engine or the CPU, and upscale on the
+GPU (Lanczos), the fixed-function scaler hardware, or Apple's ML model. While a file converts, a
+monitor shows speed, time left, GPU load and the app's CPU use. macOS doesn't expose Media Engine
+load to apps, so encoder speed is the gauge for it.
+
 Requires macOS 26 and Xcode 26 (Swift 6.2).
 
 ## Command-line test bench
