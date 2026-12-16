@@ -9,6 +9,7 @@ Usage: hevcconvert <input> [options]
                           hardware = scaler block next to the Media Engine; ml = Apple's ML super resolution, slow)
   --cpu-encoder           Encode on the CPU instead of the Media Engine
   --keep-bars             Don't crop black bars that are part of the picture
+  --audio-only            Save just the main audio track as .m4a
   --keep-size             Don't upscale; just convert to HEVC
   --quality <0.0-1.0>     HEVC quality (default: 0.65)
   --seconds <n>           Only convert the first n seconds (for quick tests)
@@ -38,6 +39,7 @@ while !arguments.isEmpty {
         options.scaler = kind
     case "--cpu-encoder": options.encoder = .cpu
     case "--keep-bars": options.cropBlackBars = false
+    case "--audio-only": options.audioOnly = true
     case "--keep-size": options.targetBox = nil; options.scaler = .none
     case "--quality":
         guard let q = Double(value()), (0...1).contains(q) else { fail("Quality must be 0.0-1.0") }
@@ -54,7 +56,7 @@ while !arguments.isEmpty {
 guard let inputPath else { fail(usage) }
 let input = URL(fileURLWithPath: inputPath)
 let output = outputPath.map { URL(fileURLWithPath: $0) } ?? input.deletingLastPathComponent()
-    .appendingPathComponent("\(input.deletingPathExtension().lastPathComponent)-\(options.scaler.rawValue).mov")
+    .appendingPathComponent("\(input.deletingPathExtension().lastPathComponent)-\(options.audioOnly ? "audio" : options.scaler.rawValue).\(options.audioOnly ? "m4a" : "mov")")
 
 let stderr = FileHandle.standardError
 do {

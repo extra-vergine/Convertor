@@ -6,6 +6,7 @@ import Observation
 enum Preset: String, CaseIterable, Identifiable, Codable {
     case uhd = "4k"
     case sameSize = "same"
+    case audio
     case custom
 
     var id: Self { self }
@@ -14,6 +15,7 @@ enum Preset: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .uhd: "HEVC, 4K"
         case .sameSize: "HEVC, same size"
+        case .audio: "Audio only"
         case .custom: "Custom"
         }
     }
@@ -22,6 +24,7 @@ enum Preset: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .uhd: "Upscales to fit 3840×2160 and converts to HEVC."
         case .sameSize: "Converts to HEVC and keeps the original size. Usually a much smaller file."
+        case .audio: "Saves just the sound as .m4a (AAC). AAC soundtracks are copied without re-encoding."
         case .custom: CustomSettings.current.summary
         }
     }
@@ -30,6 +33,7 @@ enum Preset: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .uhd: "4K HEVC"
         case .sameSize: "HEVC"
+        case .audio: "Audio"
         case .custom: "Custom HEVC"
         }
     }
@@ -38,6 +42,9 @@ enum Preset: String, CaseIterable, Identifiable, Codable {
         var options = ConversionOptions()
         options.encoder = settings.encoder
         switch self {
+        case .audio:
+            options.audioOnly = true
+            options.audio = .keep
         case .custom:
             let custom = custom ?? CustomSettings()
             options.targetBox = custom.size.box
@@ -59,7 +66,8 @@ enum Preset: String, CaseIterable, Identifiable, Codable {
 
     /// True if `url` looks like a file this app wrote, e.g. "Film (4K HEVC).mov" or "Film (1080p HEVC).mp4".
     static func isOutput(_ url: URL) -> Bool {
-        url.deletingPathExtension().lastPathComponent.hasSuffix(" HEVC)")
+        let name = url.deletingPathExtension().lastPathComponent
+        return name.hasSuffix(" HEVC)") || name.hasSuffix("(Audio)")
     }
 }
 
@@ -90,7 +98,7 @@ final class Job: Identifiable {
         let suffix = custom?.fileSuffix ?? preset.fileSuffix
         return folder
             .appendingPathComponent("\(input.deletingPathExtension().lastPathComponent) (\(suffix))")
-            .appendingPathExtension(custom?.container.rawValue ?? "mov")
+            .appendingPathExtension(preset == .audio ? "m4a" : custom?.container.rawValue ?? "mov")
     }
 
     var options: ConversionOptions { preset.options(settings: settings, custom: custom) }
@@ -250,11 +258,12 @@ final class ConversionQueue {
                 progress: { p in Task { @MainActor in job.progress = p.fraction; job.live = p } })
             job.progress = 1
             job.state = .done
-            job.summary = String(format: "%d×%d · %@ · %@ (%.0f fps)",
-                                 Int(report.outputSize.width), Int(report.outputSize.height),
-                                 ByteCountFormatter.string(fromByteCount: report.outputBytes, countStyle: .file),
-                                 Duration.seconds(report.seconds).formatted(.time(pattern: .hourMinuteSecond)),
-                                 report.framesPerSecond)
+            let size = ByteCountFormatter.string(fromByteCount: report.outputBytes, countStyle: .file)
+            let time = Duration.seconds(report.seconds).formatted(.time(pattern: .hourMinuteSecond))
+            job.summary = job.preset == .audio
+                ? "Audio · \(size) · \(time)"
+                : String(format: "%d×%d · %@ · %@ (%.0f fps)", Int(report.outputSize.width),
+                         Int(report.outputSize.height), size, time, report.framesPerSecond)
             Log.write("Done: \(job.output.path) — \(job.summary)")
         } catch is CancellationError {
             job.state = .cancelled

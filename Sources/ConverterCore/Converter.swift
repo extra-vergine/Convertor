@@ -45,6 +45,8 @@ public struct ConversionOptions: Sendable {
     public var includeSubtitles = true
     /// Detect black bars that are part of the picture and crop them off.
     public var cropBlackBars = true
+    /// Write only the main audio track to an .m4a (AAC, or copied if it already is AAC/ALAC).
+    public var audioOnly = false
 
     public init() {}
 }
@@ -95,6 +97,10 @@ public final class Converter {
             guard try await asset.load(.isReadable) else {
                 throw ConverterError.skipped("macOS can't read the video in this file")
             }
+        }
+        if options.audioOnly {
+            return try await extractAudio(from: asset, output: output, folder: folder, options: options,
+                                          started: started, log: log, progress: progress)
         }
         guard let videoTrack = try await asset.loadTracks(withMediaType: .video).first else {
             throw ConverterError.noVideoTrack
@@ -406,6 +412,79 @@ public final class Converter {
     }
 
     /// Opens the finished file and checks it has video and the full running time.
+    /// Audio only: the first (main) audio track into an .m4a, safely written like the movies.
+    private func extractAudio(from asset: AVAsset, output: URL, folder: URL, options: ConversionOptions,
+                              started: Date, log: @escaping @Sendable (String) -> Void,
+                              progress: @escaping @Sendable (ConversionProgress) -> Void) async throws -> ConversionReport {
+        let fileManager = FileManager.default
+        guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
+            throw ConverterError.skipped("the file has no audio")
+        }
+        var duration = try await asset.load(.duration)
+        if let maxSeconds = options.maxSeconds {
+            duration = CMTimeMinimum(duration, CMTime(seconds: maxSeconds, preferredTimescale: 600))
+        }
+        let format = try await track.load(.formatDescriptions).first
+        let codec = format.map { CMFormatDescriptionGetMediaSubType($0) }
+        let copy = options.audio == .keep && (codec == kAudioFormatMPEG4AAC || codec == kAudioFormatAppleLossless)
+        log(copy ? "Copying the audio as it is" : "Encoding the audio to AAC (stereo, 256 kbit/s)")
+
+        let reader = try AVAssetReader(asset: asset)
+        reader.timeRange = CMTimeRange(start: .zero, duration: duration)
+        let out = AVAssetReaderTrackOutput(track: track, outputSettings: copy ? nil : [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVNumberOfChannelsKey: 2, AVSampleRateKey: 48_000,
+        ])
+        out.alwaysCopiesSampleData = false
+        reader.add(out)
+
+        let temporary = folder.appendingPathComponent(".\(output.deletingPathExtension().lastPathComponent).partial.m4a")
+        try? fileManager.removeItem(at: temporary)
+        let writer = try AVAssetWriter(outputURL: temporary, fileType: .m4a)
+        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: copy ? nil : [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVNumberOfChannelsKey: 2, AVSampleRateKey: 48_000,
+            AVEncoderBitRateKey: 256_000,
+        ], sourceFormatHint: copy ? format : nil)
+        input.expectsMediaDataInRealTime = false
+        writer.add(input)
+
+        guard reader.startReading() else { throw ConverterError.reader(reader.error) }
+        guard writer.startWriting() else { throw ConverterError.writer(writer.error) }
+        writer.startSession(atSourceTime: .zero)
+        do {
+            var lastReport = Date.distantPast
+            while let sample = autoreleasepool(invoking: { out.copyNextSampleBuffer() }) {
+                try Task.checkCancellation()
+                try await Self.waitUntilReady(input, writer: writer)
+                guard input.append(sample) else { throw ConverterError.writer(writer.error) }
+                if Date().timeIntervalSince(lastReport) >= 0.25 {
+                    lastReport = Date()
+                    let done = min(max(CMSampleBufferGetPresentationTimeStamp(sample).seconds / max(duration.seconds, 0.001), 0), 1)
+                    let elapsed = Date().timeIntervalSince(started)
+                    progress(ConversionProgress(fraction: done, frames: 0, fps: 0,
+                                                secondsLeft: done > 0.01 ? elapsed * (1 - done) / done : nil))
+                }
+            }
+            if reader.status == .failed { throw ConverterError.reader(reader.error) }
+            input.markAsFinished()
+            await writer.finishWriting()
+            if writer.status != .completed { throw ConverterError.writer(writer.error) }
+            let written = try await AVURLAsset(url: temporary).load(.duration).seconds
+            guard abs(written - duration.seconds) <= max(1.0, duration.seconds * 0.01) else {
+                throw ConverterError.verificationFailed(
+                    String(format: "audio is %.1fs long, expected %.1fs", written, duration.seconds))
+            }
+            try fileManager.moveItem(at: temporary, to: output)
+        } catch {
+            reader.cancelReading()
+            if writer.status == .writing { writer.cancelWriting() }
+            try? fileManager.removeItem(at: temporary)
+            throw error
+        }
+        let bytes = (try? fileManager.attributesOfItem(atPath: output.path)[.size] as? Int64) ?? 0
+        return ConversionReport(scalerUsed: .none, sourceSize: .zero, outputSize: .zero, frames: 0,
+                                seconds: Date().timeIntervalSince(started), outputBytes: bytes)
+    }
+
     private static func verify(_ url: URL, expectedDuration: Double, frames: Int) async throws {
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration).seconds
