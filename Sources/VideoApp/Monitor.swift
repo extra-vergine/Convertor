@@ -66,7 +66,9 @@ final class SystemMonitor {
         if let traffic {
             let blocks = traffic.sample()
             for (meter, block) in [(Meter.decoder, HardwareTraffic.Block.decoder), (.encoder, .encoder), (.scaler, .scaler)] {
-                let value = blocks[block] ?? 0
+                // The counters step in 1 GB/s; ≤ 1 is background use (e.g. the display), so show it as idle.
+                let raw = blocks[block] ?? 0
+                let value = raw <= 1 ? 0 : raw
                 peak[meter] = max(peak[meter] ?? 1, value)
                 record(meter, value / (peak[meter] ?? 1), text: String(format: "%.1f GB/s", value))
             }
