@@ -97,7 +97,7 @@ struct ContentView: View {
             }
         }
         .padding(20)
-        .frame(width: 520)
+        .frame(width: 580)
         .onChange(of: queue.preset) { _, preset in
             if preset == .custom { isEditingCustom = true }
         }
