@@ -27,7 +27,7 @@ extension ScalerKind {
     var displayName: String {
         switch self {
         case .lanczos: "GPU"
-        case .hardware: "Scaler hardware"
+        case .hardware: "Scaler"
         case .ml: "ML (Neural Engine)"
         case .none: "None"
         }
@@ -53,13 +53,13 @@ struct SettingsView: View {
 
             Section {
                 Picker("Upscale with", selection: $scaler) {
-                    Text("Scaler hardware — Recommended").tag(ScalerKind.hardware)
-                    Text("GPU (Lanczos)").tag(ScalerKind.lanczos)
-                    Text("ML super resolution (very slow)").tag(ScalerKind.ml)
+                    Text("Scaler – Fastest").tag(ScalerKind.hardware)
+                    Text("GPU – Fast").tag(ScalerKind.lanczos)
+                    Text("ML – Slowest").tag(ScalerKind.ml)
                 }
                 .pickerStyle(.radioGroup)
             } footer: {
-                Text("Scaler hardware is as fast as the GPU and leaves the GPU idle. GPU Lanczos can look a touch sharper. ML invents detail but runs at about 1–2 fps. Used by the 4K, 8K and Custom sizes; changes apply to files you add next.")
+                Text("Scaler (recommended) uses the dedicated scaler hardware and leaves the GPU idle. GPU uses Lanczos and can look a touch sharper. ML invents detail but runs at about 1–2 fps. Used by the 4K, 8K and Custom sizes; changes apply to files you add next.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

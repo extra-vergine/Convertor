@@ -46,6 +46,7 @@ struct ContentView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            .padding(.horizontal, 12)
 
             HStack(alignment: .firstTextBaseline) {
                 Text(queue.preset == .custom ? customSummary : queue.preset.detail)
