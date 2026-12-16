@@ -11,6 +11,16 @@ public enum EncoderKind: String, CaseIterable, Sendable {
     case cpu
 }
 
+/// How the HEVC encoder spends bits.
+public enum RateControl: String, CaseIterable, Codable, Sendable {
+    /// Constant quality (`quality`): simple scenes get fewer bits, complex ones more. Best for archiving.
+    case quality
+    /// Variable bit rate around `videoBitrate` on average.
+    case variable
+    /// Constant bit rate: `videoBitrate` all the time (predictable size; for streaming/old players).
+    case constant
+}
+
 public enum AudioMode: String, CaseIterable, Codable, Sendable {
     /// Copy every audio track untouched (re-encoded to AAC only if the container can't hold it).
     case keep
@@ -37,6 +47,9 @@ public struct ConversionOptions: Sendable {
     /// HEVC constant quality, 0.0 (smallest) to 1.0 (best).
     public var quality: Double = 0.65
     public var encoder: EncoderKind = .mediaEngine
+    public var rateControl: RateControl = .quality
+    /// Video bits/s for `.variable` and `.constant`.
+    public var videoBitrate = 20_000_000
     /// Convert only the first N seconds (handy for quick comparisons).
     public var maxSeconds: Double?
     /// Skip sources that are already HEVC and need no resizing (nothing to gain).
@@ -240,6 +253,26 @@ public final class Converter {
             .appendingPathExtension(output.pathExtension.isEmpty ? "mov" : output.pathExtension)
         try? fileManager.removeItem(at: temporary) // leftover from a crash
         let writer = try AVAssetWriter(outputURL: temporary, fileType: fileType)
+        var compression: [String: Any] = [
+            AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main_AutoLevel as String,
+            AVVideoExpectedSourceFrameRateKey: frameRate,
+            AVVideoAllowFrameReorderingKey: true,
+        ]
+        switch options.rateControl {
+        case .quality:
+            compression[AVVideoQualityKey] = options.quality
+        case .variable:
+            compression[AVVideoAverageBitRateKey] = options.videoBitrate
+            // Let peaks reach 2× the average over any one second.
+            compression[kVTCompressionPropertyKey_DataRateLimits as String] = [options.videoBitrate / 8 * 2, 1] as [Int]
+        case .constant:
+            compression[kVTCompressionPropertyKey_ConstantBitRate as String] = options.videoBitrate
+        }
+        log(switch options.rateControl {
+        case .quality: String(format: "Rate: constant quality %.0f", options.quality * 100)
+        case .variable: "Rate: variable, \(options.videoBitrate / 1000) kbit/s average"
+        case .constant: "Rate: constant, \(options.videoBitrate / 1000) kbit/s"
+        })
         let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.hevc,
             AVVideoWidthKey: Int(scaler.outputSize.width),
@@ -248,12 +281,7 @@ public final class Converter {
             AVVideoEncoderSpecificationKey: options.encoder == .mediaEngine
                 ? [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder as String: true]
                 : [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: false],
-            AVVideoCompressionPropertiesKey: [
-                AVVideoQualityKey: options.quality,
-                AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main_AutoLevel as String,
-                AVVideoExpectedSourceFrameRateKey: frameRate,
-                AVVideoAllowFrameReorderingKey: true,
-            ],
+            AVVideoCompressionPropertiesKey: compression,
             AVVideoColorPropertiesKey: [
                 AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
                 AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,

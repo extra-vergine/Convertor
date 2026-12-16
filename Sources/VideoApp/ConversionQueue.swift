@@ -50,6 +50,8 @@ enum Preset: String, CaseIterable, Identifiable, Codable {
             options.targetBox = custom.size.box
             options.scaler = custom.size == .original ? .none : settings.scaler
             options.quality = custom.quality
+            options.rateControl = custom.rateControl
+            options.videoBitrate = max(custom.videoBitrate, 100) * 1000
             options.audio = custom.audio
             options.includeSubtitles = custom.subtitles
             options.cropBlackBars = custom.removesBlackBars

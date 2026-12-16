@@ -15,6 +15,8 @@ Usage: hevcconvert <input> [options]
   --denoise <0.0-1.0>     Apple's temporal noise filter strength (default off)
   --keep-size             Don't upscale; just convert to HEVC
   --quality <0.0-1.0>     HEVC quality (default: 0.65)
+  --vbr <kbit/s>          Variable bit rate with this average instead of constant quality
+  --cbr <kbit/s>          Constant bit rate instead of constant quality
   --seconds <n>           Only convert the first n seconds (for quick tests)
 """
 
@@ -42,6 +44,10 @@ while !arguments.isEmpty {
         options.scaler = kind
     case "--cpu-encoder": options.encoder = .cpu
     case "--keep-bars": options.cropBlackBars = false
+    case "--vbr", "--cbr":
+        guard let k = Int(value()), k >= 100 else { fail("\(argument) takes kbit/s (100 or more)") }
+        options.rateControl = argument == "--vbr" ? .variable : .constant
+        options.videoBitrate = k * 1000
     case "--audio-only": options.audioOnly = true
     case "--audio-kbps":
         guard let k = Int(value()), (32...1024).contains(k) else { fail("Audio kbit/s must be 32-1024") }

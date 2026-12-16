@@ -61,7 +61,17 @@ struct CustomSettings: Codable, Equatable {
     var denoiseStrength: Double?
     /// AAC kbit/s when audio is encoded.
     var audioKbps: Int?
+    var rate: RateControl?
+    var videoKbps: Int?
 
+    var rateControl: RateControl {
+        get { rate ?? .quality }
+        set { rate = newValue }
+    }
+    var videoBitrate: Int {
+        get { videoKbps ?? 20_000 }
+        set { videoKbps = newValue }
+    }
     var deinterlace: DeinterlaceMode {
         get { decomb ?? .auto }
         set { decomb = newValue }
@@ -85,7 +95,12 @@ struct CustomSettings: Codable, Equatable {
     var fileSuffix: String { size == .original ? "HEVC" : "\(size.shortName) HEVC" }
 
     var summary: String {
-        var parts = [size.title, "quality \(Int((quality * 100).rounded()))", ".\(container.rawValue)"]
+        let rateText = switch rateControl {
+        case .quality: "quality \(Int((quality * 100).rounded()))"
+        case .variable: "VBR \(videoBitrate) kbit/s"
+        case .constant: "CBR \(videoBitrate) kbit/s"
+        }
+        var parts = [size.title, rateText, ".\(container.rawValue)"]
         switch audio {
         case .keep: parts.append("audio kept")
         case .aacStereo: parts.append("stereo AAC \(audioBitrate)k")
@@ -123,6 +138,23 @@ struct CustomSettingsView: View {
                 Picker("Size", selection: $settings.size) {
                     ForEach(CustomSettings.Size.allCases) { Text($0.title).tag($0) }
                 }
+                Picker("Rate control", selection: $settings.rateControl) {
+                    Text("Constant quality").tag(RateControl.quality)
+                    Text("Variable bit rate (VBR)").tag(RateControl.variable)
+                    Text("Constant bit rate (CBR)").tag(RateControl.constant)
+                }
+                if settings.rateControl != .quality {
+                    LabeledContent("Video bit rate") {
+                        HStack {
+                            TextField("kbit/s", value: $settings.videoBitrate, format: .number)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 90)
+                            Text("kbit/s").foregroundStyle(.secondary)
+                            Spacer()
+                            Text(Self.bitrateHint(settings.size)).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                } else {
                 LabeledContent("Quality") {
                     HStack {
                         Slider(value: $settings.quality, in: 0.3...1.0, step: 0.05) {
@@ -138,6 +170,7 @@ struct CustomSettingsView: View {
                 if settings.quality > 0.9 {
                     Text("Above 90 files get much bigger for a difference that's hard to see.")
                         .font(.caption).foregroundStyle(.secondary)
+                }
                 }
                 Picker("File type", selection: $settings.container) {
                     Text(".mov (QuickTime)").tag(CustomSettings.Container.mov)
@@ -194,7 +227,18 @@ struct CustomSettingsView: View {
             }
             .padding([.horizontal, .bottom], 20)
         }
-        .frame(width: 520, height: 600)
+        .frame(width: 540, height: 640)
+    }
+
+    /// Typical HEVC rates for good-looking film at each size.
+    private static func bitrateHint(_ size: CustomSettings.Size) -> String {
+        switch size {
+        case .hd720: "typical 2,000–4,000"
+        case .hd1080, .original: "typical 4,000–8,000 (1080p)"
+        case .qhd1440: "typical 8,000–12,000"
+        case .uhd4k: "typical 15,000–25,000"
+        case .uhd8k: "typical 50,000–80,000"
+        }
     }
 
     private func chooseFolder() {
