@@ -5,21 +5,47 @@ import IOKit
 import Observation
 import SwiftUI
 
-/// Samples GPU load (from the IOAccelerator registry, no admin rights needed) and this app's CPU use.
-/// macOS does not publish Media Engine load to apps, so the monitor shows encoder speed instead.
+/// Samples, once a second: whole-Mac CPU load, GPU load (IOAccelerator registry), and the memory
+/// traffic of the Media Engine decoder and encoder, the scaler and the GPU (IOReport). No admin rights.
 @MainActor @Observable
 final class SystemMonitor {
-    /// 0...1, nil if macOS doesn't report it.
-    private(set) var gpu: Double?
-    /// This app's CPU time as a share of all cores, 0...1.
-    private(set) var cpu: Double = 0
+    enum Meter: String, CaseIterable, Identifiable {
+        case cpu = "CPU"
+        case gpu = "GPU"
+        case decoder = "Media Engine · decode"
+        case encoder = "Media Engine · encode"
+        case scaler = "Scaler"
+        var id: Self { self }
+
+        var color: Color {
+            switch self {
+            case .cpu: .blue
+            case .gpu: .green
+            case .decoder: .orange
+            case .encoder: .red
+            case .scaler: .purple
+            }
+        }
+    }
+
+    static let historyLength = 60
+
+    /// Last 60 seconds per meter, each value 0...1 (traffic meters are scaled to the highest seen).
+    private(set) var history: [Meter: [Double]] = [:]
+    /// What the label shows: "34%" or "14.2 GB/s".
+    private(set) var readout: [Meter: String] = [:]
 
     private var timer: Timer?
-    private var lastCPUTime = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
-    private var lastWallTime = clock_gettime_nsec_np(CLOCK_MONOTONIC)
+    private let traffic = HardwareTraffic()
+    private var peak: [Meter: Double] = [.decoder: 16, .encoder: 5, .scaler: 8]
+    private var lastCPUTicks: (busy: UInt64, total: UInt64)?
+
+    var hasTrafficCounters: Bool { traffic != nil }
 
     func start() {
         guard timer == nil else { return }
+        history = [:]
+        _ = traffic?.sample() // reset the delta window
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.sample() }
         }
@@ -31,15 +57,46 @@ final class SystemMonitor {
     }
 
     private func sample() {
-        let cpuTime = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
-        let wallTime = clock_gettime_nsec_np(CLOCK_MONOTONIC)
-        let cores = Double(ProcessInfo.processInfo.activeProcessorCount)
-        if wallTime > lastWallTime {
-            cpu = min(Double(cpuTime - lastCPUTime) / Double(wallTime - lastWallTime) / cores, 1)
+        if let cpu = Self.cpuLoad(since: &lastCPUTicks) {
+            record(.cpu, cpu, text: String(format: "%.0f%%", cpu * 100))
         }
-        lastCPUTime = cpuTime
-        lastWallTime = wallTime
-        gpu = Self.gpuUtilization()
+        if let gpu = Self.gpuUtilization() {
+            record(.gpu, gpu, text: String(format: "%.0f%%", gpu * 100))
+        }
+        if let traffic {
+            let blocks = traffic.sample()
+            for (meter, block) in [(Meter.decoder, HardwareTraffic.Block.decoder), (.encoder, .encoder), (.scaler, .scaler)] {
+                let value = blocks[block] ?? 0
+                peak[meter] = max(peak[meter] ?? 1, value)
+                record(meter, value / (peak[meter] ?? 1), text: String(format: "%.1f GB/s", value))
+            }
+        }
+    }
+
+    private func record(_ meter: Meter, _ value: Double, text: String) {
+        var values = history[meter] ?? []
+        values.append(min(max(value, 0), 1))
+        if values.count > Self.historyLength { values.removeFirst(values.count - Self.historyLength) }
+        history[meter] = values
+        readout[meter] = text
+    }
+
+    /// Share of all cores busy since the previous call (whole Mac).
+    private static func cpuLoad(since last: inout (busy: UInt64, total: UInt64)?) -> Double? {
+        var info = host_cpu_load_info()
+        var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.size / MemoryLayout<integer_t>.size)
+        let status = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &count)
+            }
+        }
+        guard status == KERN_SUCCESS else { return nil }
+        let user = UInt64(info.cpu_ticks.0), system = UInt64(info.cpu_ticks.1)
+        let idle = UInt64(info.cpu_ticks.2), nice = UInt64(info.cpu_ticks.3)
+        let now = (busy: user + system + nice, total: user + system + nice + idle)
+        defer { last = now }
+        guard let last, now.total > last.total else { return nil }
+        return Double(now.busy - last.busy) / Double(now.total - last.total)
     }
 
     private static func gpuUtilization() -> Double? {
@@ -68,26 +125,35 @@ struct MonitorView: View {
     let monitor: SystemMonitor
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 24) {
                 stat("Speed", job.live.map { String(format: "%.0f fps", $0.fps) } ?? "–")
                 stat("Time left", job.live?.secondsLeft.map(Self.format) ?? "–")
                 stat("Frames", job.live.map { "\($0.frames)" } ?? "–")
                 Spacer()
             }
-            meter("GPU", monitor.gpu)
-            meter("CPU", monitor.cpu, note: "this app")
-            HStack(spacing: 6) {
-                Text("Media Engine").frame(width: 92, alignment: .leading)
-                Text(job.settings.encoder == .mediaEngine ? "decoding + encoding" : "decoding (encoding on CPU)")
-                    .foregroundStyle(.secondary)
-                Spacer()
+            ForEach(SystemMonitor.Meter.allCases) { meter in
+                if meter == .cpu || meter == .gpu || monitor.hasTrafficCounters {
+                    row(meter)
+                }
             }
-            .font(.callout)
-            .help("macOS doesn't let apps read the Media Engine's load, so the speed above is the best gauge.")
+            Text("CPU and GPU show load; the Media Engine and scaler show their memory traffic, scaled to the highest seen.")
+                .font(.caption2).foregroundStyle(.tertiary)
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.5)))
+    }
+
+    private func row(_ meter: SystemMonitor.Meter) -> some View {
+        HStack(spacing: 8) {
+            Text(meter.rawValue).font(.callout).frame(width: 150, alignment: .leading)
+            Sparkline(values: monitor.history[meter] ?? [], color: meter.color)
+                .frame(height: 22)
+            Text(monitor.readout[meter] ?? "–")
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 74, alignment: .trailing)
+        }
     }
 
     private func stat(_ title: String, _ value: String) -> some View {
@@ -97,20 +163,43 @@ struct MonitorView: View {
         }
     }
 
-    private func meter(_ title: String, _ value: Double?, note: String? = nil) -> some View {
-        HStack(spacing: 6) {
-            Text(title).frame(width: 92, alignment: .leading)
-            ProgressView(value: value ?? 0).frame(maxWidth: .infinity)
-            Text(value.map { String(format: "%3.0f%%", $0 * 100) } ?? "n/a")
-                .monospacedDigit().frame(width: 44, alignment: .trailing)
-            if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
-        }
-        .font(.callout)
-    }
-
     private static func format(_ seconds: Double) -> String {
         let s = Int(seconds.rounded())
         return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
                          : String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+/// A filled line graph of the last 60 samples (0...1), newest on the right.
+struct Sparkline: View {
+    let values: [Double]
+    let color: Color
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            let step = size.width / CGFloat(SystemMonitor.historyLength - 1)
+            let start = size.width - CGFloat(max(values.count - 1, 0)) * step
+            let points = values.enumerated().map { index, value in
+                CGPoint(x: start + CGFloat(index) * step, y: size.height * (1 - value))
+            }
+            ZStack {
+                RoundedRectangle(cornerRadius: 4).fill(color.opacity(0.06))
+                if let first = points.first, let last = points.last {
+                    Path { path in
+                        path.move(to: CGPoint(x: first.x, y: size.height))
+                        points.forEach { path.addLine(to: $0) }
+                        path.addLine(to: CGPoint(x: last.x, y: size.height))
+                        path.closeSubpath()
+                    }
+                    .fill(color.opacity(0.25))
+                    Path { path in
+                        path.move(to: first)
+                        points.dropFirst().forEach { path.addLine(to: $0) }
+                    }
+                    .stroke(color, lineWidth: 1.5)
+                }
+            }
+        }
     }
 }

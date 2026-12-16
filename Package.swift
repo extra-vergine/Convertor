@@ -14,7 +14,9 @@ let package = Package(
         .target(name: "ConverterCore"),
         // The SwiftUI app. Package it with scripts/make-app.sh.
         .executableTarget(name: "VideoApp", dependencies: ["ConverterCore"],
-                          resources: [.copy("Resources/About"), .copy("Resources/Fonts")]),
+                          resources: [.copy("Resources/About"), .copy("Resources/Fonts")],
+                          // Private macOS library for the hardware activity counters (no admin rights needed).
+                          linkerSettings: [.linkedLibrary("IOReport")]),
         // Step 1 prototype: a command-line front end for the engine.
         .executableTarget(name: "hevcconvert", dependencies: ["ConverterCore"]),
     ],
