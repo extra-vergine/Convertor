@@ -1,0 +1,128 @@
+import Foundation
+
+/// Uses FFmpeg (if installed, e.g. `brew install ffmpeg`) only to unpack containers macOS can't
+/// read, such as MKV, into a temporary MOV. Video is copied untouched; audio is copied when
+/// AVFoundation can handle it, otherwise converted (FLAC → ALAC lossless, DTS/TrueHD/Opus → AAC).
+/// Decoding and encoding of the video still happen on the Media Engine.
+public enum FFmpeg {
+    private static let searchFolders = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"]
+
+    public static var isAvailable: Bool { tool("ffmpeg") != nil && tool("ffprobe") != nil }
+
+    /// Containers that always go through FFmpeg.
+    static let containers: Set<String> = ["mkv", "webm", "avi", "wmv", "flv", "ts", "m2ts", "mts", "vob", "mpg", "mpeg"]
+
+    static func tool(_ name: String) -> URL? {
+        if let bundled = Bundle.main.url(forAuxiliaryExecutable: name),
+           FileManager.default.isExecutableFile(atPath: bundled.path) { return bundled }
+        for folder in searchFolders {
+            let url = URL(fileURLWithPath: folder).appendingPathComponent(name)
+            if FileManager.default.isExecutableFile(atPath: url.path) { return url }
+        }
+        return nil
+    }
+
+    private struct Probe: Decodable {
+        struct Stream: Decodable {
+            struct Disposition: Decodable { var attached_pic: Int? }
+            var index: Int
+            var codec_type: String?
+            var codec_name: String?
+            var channels: Int?
+            var disposition: Disposition?
+        }
+        var streams: [Stream]
+    }
+
+    /// Video codecs that are copied into the MOV and then decoded by AVFoundation.
+    private static let videoCodecs: Set<String> = ["h264", "hevc", "av1", "mpeg4", "mpeg2video", "prores"]
+    /// Audio codecs AVFoundation reads directly from a MOV.
+    private static let copyableAudio: Set<String> = ["aac", "ac3", "eac3", "alac", "mp3", "pcm_s16le", "pcm_s24le"]
+
+    static func remux(_ input: URL, to output: URL) async throws {
+        guard let ffmpeg = tool("ffmpeg"), let ffprobe = tool("ffprobe") else {
+            throw ConverterError.ffmpegMissing(input.pathExtension.lowercased())
+        }
+        let json = try await run(ffprobe, ["-v", "error", "-show_streams", "-of", "json", input.path])
+        let probe = try JSONDecoder().decode(Probe.self, from: json)
+
+        guard let video = probe.streams.first(where: {
+            $0.codec_type == "video" && ($0.disposition?.attached_pic ?? 0) == 0
+        }) else { throw ConverterError.noVideoTrack }
+        let videoCodec = video.codec_name ?? "unknown"
+        guard videoCodecs.contains(videoCodec) else {
+            throw ConverterError.skipped("\(videoCodec) video isn't supported")
+        }
+
+        var arguments = ["-nostdin", "-hide_banner", "-v", "error", "-y", "-i", input.path,
+                         "-map", "0:\(video.index)", "-c:v", "copy"]
+        if videoCodec == "hevc" { arguments += ["-tag:v", "hvc1"] }
+
+        let audio = probe.streams.filter { $0.codec_type == "audio" }
+        for (n, stream) in audio.enumerated() {
+            arguments += ["-map", "0:\(stream.index)"]
+            let codec = stream.codec_name ?? ""
+            if copyableAudio.contains(codec) {
+                arguments += ["-c:a:\(n)", "copy"]
+            } else if codec == "flac" {
+                arguments += ["-c:a:\(n)", "alac"]
+            } else {
+                let bitrate = (stream.channels ?? 2) > 2 ? "640k" : "256k"
+                arguments += ["-c:a:\(n)", "aac", "-b:a:\(n)", bitrate]
+            }
+        }
+        arguments += ["-sn", "-dn", "-map_metadata", "0", "-f", "mov", output.path]
+
+        _ = try await run(ffmpeg, arguments)
+        try Task.checkCancellation()
+    }
+
+    /// Runs a tool and returns its standard output; throws with the end of standard error on failure.
+    private static func run(_ tool: URL, _ arguments: [String]) async throws -> Data {
+        let process = Process()
+        process.executableURL = tool
+        process.arguments = arguments
+        process.standardInput = FileHandle.nullDevice
+        let output = Pipe()
+        let errors = Pipe()
+        process.standardOutput = output
+        process.standardError = errors
+        let outData = LockedData()
+        let errData = LockedData()
+        output.fileHandleForReading.readabilityHandler = { outData.append($0.availableData) }
+        errors.fileHandleForReading.readabilityHandler = { errData.append($0.availableData) }
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+                process.terminationHandler = { process in
+                    output.fileHandleForReading.readabilityHandler = nil
+                    errors.fileHandleForReading.readabilityHandler = nil
+                    outData.append(output.fileHandleForReading.readDataToEndOfFile())
+                    errData.append(errors.fileHandleForReading.readDataToEndOfFile())
+                    if process.terminationStatus == 0 {
+                        continuation.resume(returning: outData.value)
+                    } else {
+                        let message = String(decoding: errData.value, as: UTF8.self)
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                        continuation.resume(throwing: ConverterError.ffmpeg(String(message.suffix(400))))
+                    }
+                }
+                do {
+                    try process.run()
+                } catch {
+                    process.terminationHandler = nil
+                    continuation.resume(throwing: error)
+                }
+            }
+        } onCancel: {
+            if process.isRunning { process.terminate() }
+        }
+    }
+}
+
+private final class LockedData: @unchecked Sendable {
+    private var data = Data()
+    private let lock = NSLock()
+    func append(_ more: Data) { lock.lock(); data.append(more); lock.unlock() }
+    var value: Data { lock.lock(); defer { lock.unlock() }; return data }
+}

@@ -5,6 +5,12 @@ import VideoToolbox
 
 public enum ConverterError: LocalizedError {
     case noVideoTrack
+    case inputMissing(URL)
+    case insufficientSpace(needed: Int64, available: Int64)
+    case skipped(String)
+    case verificationFailed(String)
+    case ffmpeg(String)
+    case ffmpegMissing(String)
     case outputExists(URL)
     case pixelBuffer(CVReturn)
     case videoToolbox(String, OSStatus)
@@ -15,6 +21,14 @@ public enum ConverterError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .noVideoTrack: return "The file has no video track."
+        case .inputMissing(let url): return "\(url.lastPathComponent) can't be found (is the drive connected?)."
+        case .insufficientSpace(let needed, let available):
+            let f = ByteCountFormatter()
+            return "Not enough free space: needs about \(f.string(fromByteCount: needed)), \(f.string(fromByteCount: available)) free."
+        case .skipped(let why): return "Skipped: \(why)."
+        case .verificationFailed(let why): return "The converted file failed its check: \(why)."
+        case .ffmpegMissing(let ext): return "FFmpeg is needed for .\(ext) files. Install it (brew install ffmpeg), then Retry Failed."
+        case .ffmpeg(let message): return "FFmpeg couldn't read the file: \(message)"
         case .outputExists(let url): return "\(url.path) already exists."
         case .pixelBuffer(let status): return "Could not allocate a pixel buffer (CVReturn \(status))."
         case .videoToolbox(let call, let status): return "\(call) failed (OSStatus \(status))."

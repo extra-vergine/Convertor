@@ -30,6 +30,8 @@ public struct ConversionOptions: Sendable {
     public var encoder: EncoderKind = .mediaEngine
     /// Convert only the first N seconds (handy for quick comparisons).
     public var maxSeconds: Double?
+    /// Skip sources that are already HEVC and need no resizing (nothing to gain).
+    public var skipIfAlreadyHEVC = false
 
     public init() {}
 }
@@ -50,13 +52,46 @@ public final class Converter {
     public func convert(input: URL, output: URL, options: ConversionOptions,
                         log: @escaping @Sendable (String) -> Void = { _ in },
                         progress: @escaping @Sendable (ConversionProgress) -> Void = { _ in }) async throws -> ConversionReport {
-        guard !FileManager.default.fileExists(atPath: output.path) else { throw ConverterError.outputExists(output) }
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: input.path) else { throw ConverterError.inputMissing(input) }
+        guard !fileManager.fileExists(atPath: output.path) else { throw ConverterError.outputExists(output) }
         let started = Date()
 
+        let folder = output.deletingLastPathComponent()
+        let inputBytes = (try? input.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+
         // MARK: Source
-        let asset = AVURLAsset(url: input)
+        var sourceIsHEVC = false
+        var asset = AVURLAsset(url: input)
+        var remuxed: URL?
+        defer { if let remuxed { try? fileManager.removeItem(at: remuxed) } }
+        let ext = input.pathExtension.lowercased()
+        if FFmpeg.containers.contains(ext) || !(try await asset.load(.isReadable)) {
+            // MKV and friends: FFmpeg copies the streams into a temporary MOV next to the output.
+            guard FFmpeg.isAvailable else { throw ConverterError.ffmpegMissing(ext) }
+            try Self.checkSpace(in: folder, needed: inputBytes + 1_000_000_000)
+            let temporary = folder.appendingPathComponent(".\(output.deletingPathExtension().lastPathComponent).remux.mov")
+            try? fileManager.removeItem(at: temporary)
+            remuxed = temporary
+            log("Unpacking .\(ext) with FFmpeg…")
+            try await FFmpeg.remux(input, to: temporary)
+            asset = AVURLAsset(url: temporary)
+            guard try await asset.load(.isReadable) else {
+                throw ConverterError.skipped("macOS can't read the video in this file")
+            }
+        }
         guard let videoTrack = try await asset.loadTracks(withMediaType: .video).first else {
             throw ConverterError.noVideoTrack
+        }
+        if let format = try await videoTrack.load(.formatDescriptions).first {
+            let transfer = CMFormatDescriptionGetExtension(
+                format, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String
+            if transfer == (kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String)
+                || transfer == (kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String) {
+                // Converting would flatten HDR to SDR; leave these files alone for now.
+                throw ConverterError.skipped("HDR video isn't supported yet")
+            }
+            sourceIsHEVC = CMFormatDescriptionGetMediaSubType(format) == kCMVideoCodecType_HEVC
         }
         let audioTracks = try await asset.loadTracks(withMediaType: .audio)
         let (naturalSize, transform, frameRate) = try await videoTrack.load(.naturalSize, .preferredTransform,
@@ -72,6 +107,9 @@ public final class Converter {
         let outputSize = options.targetBox.map { Geometry.fit(sourceSize, in: $0) } ?? Geometry.even(sourceSize)
         var kind = options.scaler
         if outputSize == Geometry.even(sourceSize) {
+            if options.skipIfAlreadyHEVC && sourceIsHEVC && options.maxSeconds == nil {
+                throw ConverterError.skipped("already HEVC at this size")
+            }
             kind = .none
         } else if kind == .none {
             kind = .lanczos
@@ -101,6 +139,12 @@ public final class Converter {
         log("Encoder: \(options.encoder == .mediaEngine ? "Media Engine" : "CPU (software)")")
         log("\(Int(sourceSize.width))x\(Int(sourceSize.height)) → \(Int(scaler.outputSize.width))x\(Int(scaler.outputSize.height)) using \(kind.rawValue)")
 
+        // MARK: Free space
+        // Rough upper bound for the output; refuse to start rather than fill the drive mid-film.
+        let upscaling = scaler.outputSize.width * scaler.outputSize.height > sourceSize.width * sourceSize.height * 1.2
+        let needed = max(Int64(Double(inputBytes) * (upscaling ? 3 : 1.5)), 1_000_000_000)
+        try Self.checkSpace(in: folder, needed: needed)
+
         // MARK: Reader
         let reader = try AVAssetReader(asset: asset)
         reader.timeRange = timeRange
@@ -113,7 +157,12 @@ public final class Converter {
 
         // MARK: Writer
         let fileType: AVFileType = output.pathExtension.lowercased() == "mp4" ? .mp4 : .mov
-        let writer = try AVAssetWriter(outputURL: output, fileType: fileType)
+        // Write to a hidden temporary file next to the output; it only gets its real name once it
+        // is complete and checked, so an interrupted run never leaves a half-written movie behind.
+        let temporary = folder.appendingPathComponent(".\(output.deletingPathExtension().lastPathComponent).partial")
+            .appendingPathExtension(output.pathExtension.isEmpty ? "mov" : output.pathExtension)
+        try? fileManager.removeItem(at: temporary) // leftover from a crash
+        let writer = try AVAssetWriter(outputURL: temporary, fileType: fileType)
         let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.hevc,
             AVVideoWidthKey: Int(scaler.outputSize.width),
@@ -180,7 +229,8 @@ public final class Converter {
                 group.addTask {
                     var count = 0
                     let loopStart = Date()
-                    while let sample = videoOutput.copyNextSampleBuffer() {
+                    var lastReport = Date.distantPast
+                    while let sample = autoreleasepool(invoking: { videoOutput.copyNextSampleBuffer() }) {
                         try Task.checkCancellation()
                         guard let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
                         let time = CMSampleBufferGetPresentationTimeStamp(sample)
@@ -190,6 +240,8 @@ public final class Converter {
                             throw ConverterError.writer(writer.error)
                         }
                         count += 1
+                        guard Date().timeIntervalSince(lastReport) >= 0.25 else { continue }
+                        lastReport = Date()
                         let done = min(max((time - timeRange.start).seconds / max(timeRange.duration.seconds, 0.001), 0), 1)
                         let elapsed = Date().timeIntervalSince(loopStart)
                         progress(ConversionProgress(
@@ -202,7 +254,7 @@ public final class Converter {
                 }
                 for (out, input) in audioPairs {
                     group.addTask {
-                        while let sample = out.copyNextSampleBuffer() {
+                        while let sample = autoreleasepool(invoking: { out.copyNextSampleBuffer() }) {
                             try await Self.waitUntilReady(input, writer: writer)
                             guard input.append(sample) else { throw ConverterError.writer(writer.error) }
                         }
@@ -215,16 +267,41 @@ public final class Converter {
             if reader.status == .failed { throw ConverterError.reader(reader.error) }
             await writer.finishWriting()
             if writer.status != .completed { throw ConverterError.writer(writer.error) }
+            try await Self.verify(temporary, expectedDuration: timeRange.duration.seconds, frames: frames)
+            try fileManager.moveItem(at: temporary, to: output)
         } catch {
             reader.cancelReading()
-            writer.cancelWriting()
-            try? FileManager.default.removeItem(at: output)
+            if writer.status == .writing { writer.cancelWriting() }
+            try? fileManager.removeItem(at: temporary)
             throw error
         }
+        progress(ConversionProgress(fraction: 1, frames: frames,
+                                    fps: Double(frames) / max(Date().timeIntervalSince(started), 0.001),
+                                    secondsLeft: 0))
 
-        let bytes = (try? FileManager.default.attributesOfItem(atPath: output.path)[.size] as? Int64) ?? 0
+        let bytes = (try? fileManager.attributesOfItem(atPath: output.path)[.size] as? Int64) ?? 0
         return ConversionReport(scalerUsed: kind, sourceSize: sourceSize, outputSize: scaler.outputSize,
                                 frames: frames, seconds: Date().timeIntervalSince(started), outputBytes: bytes)
+    }
+
+    private static func checkSpace(in folder: URL, needed: Int64) throws {
+        guard let space = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey,
+                                                               .volumeAvailableCapacityKey]) else { return }
+        let available = max(space.volumeAvailableCapacityForImportantUsage ?? 0,
+                            Int64(space.volumeAvailableCapacity ?? 0))
+        if available < needed { throw ConverterError.insufficientSpace(needed: needed, available: available) }
+    }
+
+    /// Opens the finished file and checks it has video and the full running time.
+    private static func verify(_ url: URL, expectedDuration: Double, frames: Int) async throws {
+        let asset = AVURLAsset(url: url)
+        let duration = try await asset.load(.duration).seconds
+        let hasVideo = try await !asset.loadTracks(withMediaType: .video).isEmpty
+        let tolerance = max(1.0, expectedDuration * 0.01)
+        guard frames > 0, hasVideo, abs(duration - expectedDuration) <= tolerance else {
+            throw ConverterError.verificationFailed(
+                String(format: "output is %.1fs long, expected %.1fs", duration, expectedDuration))
+        }
     }
 
     private static func waitUntilReady(_ input: AVAssetWriterInput, writer: AVAssetWriter) async throws {

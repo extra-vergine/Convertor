@@ -19,6 +19,9 @@ struct ConvertorApp: App {
             CommandGroup(replacing: .appInfo) {
                 Button("About Convertor") { AboutWindow.show() }
             }
+            CommandGroup(after: .help) {
+                Button("Show Log") { NSWorkspace.shared.open(Log.url) }
+            }
         }
 
         Settings {
@@ -49,18 +52,40 @@ struct ContentView: View {
 
             dropZone
 
+            if let reason = queue.pauseReason {
+                Label(reason, systemImage: "pause.circle.fill")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(.orange.opacity(0.15)))
+            }
+
             if let job = queue.runningJob {
                 MonitorView(job: job, monitor: monitor)
+            }
+
+            if queue.isScanning {
+                ProgressView("Looking for movies…").controlSize(.small)
             }
 
             if !queue.jobs.isEmpty {
                 List(queue.jobs) { JobRow(job: $0) }
                     .listStyle(.inset)
-                    .frame(minHeight: 140, maxHeight: 320)
-                HStack {
+                    .frame(minHeight: 140, maxHeight: 360)
+                HStack(spacing: 10) {
+                    Text(counts).font(.caption).foregroundStyle(.secondary)
                     Spacer()
+                    if queue.failedCount > 0 {
+                        Button("Retry Failed") { queue.retryFailed() }
+                    }
                     Button("Clear Finished") { queue.clearFinished() }
-                        .disabled(!queue.jobs.contains { $0.state != .waiting && $0.state != .running })
+                        .disabled(!queue.jobs.contains { $0.isFinished })
+                    if queue.pauseReason == nil {
+                        Button("Pause") { queue.pause() }
+                            .disabled(queue.waitingCount == 0 && queue.runningJob == nil)
+                            .help("Finishes the current file, then waits")
+                    } else {
+                        Button("Resume") { queue.resume() }.keyboardShortcut(.defaultAction)
+                    }
                 }
             }
         }
@@ -69,9 +94,16 @@ struct ContentView: View {
         .onChange(of: queue.runningJob?.id, initial: true) { _, running in
             if running != nil { monitor.start() } else { monitor.stop() }
         }
-        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.movie], allowsMultipleSelection: true) {
+        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.movie, .folder], allowsMultipleSelection: true) {
             if case .success(let urls) = $0 { queue.add(urls) }
         }
+    }
+
+    private var counts: String {
+        var parts = ["\(queue.waitingCount) waiting", "\(queue.doneCount) done"]
+        if queue.skippedCount > 0 { parts.append("\(queue.skippedCount) skipped") }
+        if queue.failedCount > 0 { parts.append("\(queue.failedCount) failed") }
+        return parts.joined(separator: " · ")
     }
 
     private var dropZone: some View {
@@ -83,7 +115,7 @@ struct ContentView: View {
             .overlay {
                 VStack(spacing: 8) {
                     Image(systemName: "film.stack").font(.system(size: 34)).foregroundStyle(.secondary)
-                    Text("Drop videos here").font(.headline)
+                    Text("Drop videos or folders here").font(.headline)
                     Button("Choose…") { isImporting = true }.buttonStyle(.link)
                 }
             }
@@ -110,6 +142,8 @@ struct JobRow: View {
                     Text(job.summary).font(.caption).foregroundStyle(.secondary)
                 case .cancelled:
                     Text("Cancelled").font(.caption).foregroundStyle(.secondary)
+                case .skipped(let why):
+                    Text(why).font(.caption).foregroundStyle(.secondary)
                 case .failed(let message):
                     Text(message).font(.caption).foregroundStyle(.red).lineLimit(2)
                 }
