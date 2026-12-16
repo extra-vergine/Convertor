@@ -98,6 +98,10 @@ do {
     let report = try await conversion.value
     stderr.write(Data("\n".utf8))
     let megabytes = Double(report.outputBytes) / 1_000_000
+    if options.audioOnly {
+        print(String(format: "audio  %.1f MB in %.1fs  → %@", megabytes, report.seconds, output.path))
+        exit(0)
+    }
     print(String(format: "%@  %dx%d → %dx%d  %d frames in %.1fs (%.1f fps)  %.1f MB  → %@",
                  report.scalerUsed.rawValue,
                  Int(report.sourceSize.width), Int(report.sourceSize.height),
