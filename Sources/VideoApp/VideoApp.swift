@@ -66,9 +66,8 @@ struct ContentView: View {
                     .background(RoundedRectangle(cornerRadius: 8).fill(.orange.opacity(0.15)))
             }
 
-            if let job = queue.runningJob {
-                MonitorView(job: job, monitor: monitor)
-            }
+            // Always visible, so the window keeps its size and you can watch the hardware idle too.
+            MonitorView(job: queue.runningJob, monitor: monitor)
 
             if queue.isScanning {
                 ProgressView("Looking for movies…").controlSize(.small)
@@ -104,9 +103,7 @@ struct ContentView: View {
         .sheet(isPresented: $isEditingCustom, onDismiss: { customSummary = CustomSettings.current.summary }) {
             CustomSettingsView()
         }
-        .onChange(of: queue.runningJob?.id, initial: true) { _, running in
-            if running != nil { monitor.start() } else { monitor.stop() }
-        }
+        .onAppear { monitor.start() }
         .fileImporter(isPresented: $isImporting, allowedContentTypes: [.movie, .folder], allowsMultipleSelection: true) {
             if case .success(let urls) = $0 { queue.add(urls) }
         }

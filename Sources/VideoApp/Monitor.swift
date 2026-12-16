@@ -121,15 +121,15 @@ final class SystemMonitor {
 }
 
 struct MonitorView: View {
-    let job: Job
+    let job: Job?
     let monitor: SystemMonitor
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 24) {
-                stat("Speed", job.live.map { String(format: "%.0f fps", $0.fps) } ?? "–")
-                stat("Time left", job.live?.secondsLeft.map(Self.format) ?? "–")
-                stat("Frames", job.live.map { "\($0.frames)" } ?? "–")
+                stat("Speed", job?.live.map { String(format: "%.0f fps", $0.fps) } ?? "–")
+                stat("Time left", job?.live?.secondsLeft.map(Self.format) ?? "–")
+                stat("Frames", job?.live.map { "\($0.frames)" } ?? "–")
                 Spacer()
             }
             ForEach(SystemMonitor.Meter.allCases) { meter in
@@ -139,6 +139,7 @@ struct MonitorView: View {
             }
             Text("CPU and GPU show load; the Media Engine and scaler show their memory traffic, scaled to the highest seen.")
                 .font(.caption2).foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.5)))
