@@ -12,7 +12,7 @@ scripts/make-app.sh --install   # builds build/Convertor.app and copies it to /A
 Drop videos on the window (or click Choose…), pick a preset, and the result lands next to the
 original, e.g. `Holiday (4K HEVC).mov`. Files run one after another.
 
-- **HEVC, 4K**: upscales to fit 3840×2160 (Lanczos on the GPU), encodes on the Media Engine.
+- **HEVC, 4K**: upscales to fit 3840×2160 (scaler hardware by default), encodes on the Media Engine.
 - **HEVC, same size**: encodes on the Media Engine without resizing.
 
 **Settings (⌘,)** choose the hardware: encode on the Media Engine or the CPU, and upscale on the

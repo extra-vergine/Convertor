@@ -367,7 +367,7 @@ final class ConversionQueue {
               let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return }
         jobs = saved.entries.map { entry in
             let settings = EngineSettings(encoder: EncoderKind(rawValue: entry.encoder) ?? .mediaEngine,
-                                          scaler: ScalerKind(rawValue: entry.scaler) ?? .lanczos)
+                                          scaler: ScalerKind(rawValue: entry.scaler) ?? .hardware)
             let job = Job(id: entry.id, input: URL(fileURLWithPath: entry.input), preset: entry.preset,
                           settings: settings, custom: entry.custom)
             switch entry.state {

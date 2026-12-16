@@ -13,7 +13,7 @@ struct EngineSettings {
         let defaults = UserDefaults.standard
         return EngineSettings(
             encoder: EncoderKind(rawValue: defaults.string(forKey: encoderKey) ?? "") ?? .mediaEngine,
-            scaler: ScalerKind(rawValue: defaults.string(forKey: scalerKey) ?? "") ?? .lanczos)
+            scaler: ScalerKind(rawValue: defaults.string(forKey: scalerKey) ?? "") ?? .hardware)
     }
 
     func shortDescription(upscaled: Bool) -> String {
@@ -36,7 +36,7 @@ extension ScalerKind {
 
 struct SettingsView: View {
     @AppStorage(EngineSettings.encoderKey) private var encoder: EncoderKind = .mediaEngine
-    @AppStorage(EngineSettings.scalerKey) private var scaler: ScalerKind = .lanczos
+    @AppStorage(EngineSettings.scalerKey) private var scaler: ScalerKind = .hardware
 
     var body: some View {
         Form {
@@ -53,13 +53,13 @@ struct SettingsView: View {
 
             Section {
                 Picker("Upscale with", selection: $scaler) {
+                    Text("Scaler hardware — Recommended").tag(ScalerKind.hardware)
                     Text("GPU (Lanczos)").tag(ScalerKind.lanczos)
-                    Text("Scaler hardware (GPU stays idle)").tag(ScalerKind.hardware)
                     Text("ML super resolution (very slow)").tag(ScalerKind.ml)
                 }
                 .pickerStyle(.radioGroup)
             } footer: {
-                Text("Used by the 4K preset. Decoding always runs on the Media Engine. Changes apply to files you add next.")
+                Text("Scaler hardware is as fast as the GPU and leaves the GPU idle. GPU Lanczos can look a touch sharper. ML invents detail but runs at about 1–2 fps. Used by the 4K, 8K and Custom sizes; changes apply to files you add next.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

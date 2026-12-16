@@ -42,8 +42,9 @@ public struct ConversionProgress: Sendable {
 public struct ConversionOptions: Sendable {
     /// Output is fit inside this box, keeping the aspect ratio. `nil` keeps the source size.
     public var targetBox: CGSize? = CGSize(width: 3840, height: 2160)
-    /// Lanczos by default: Apple's ML upscaler is ~50x slower (1.3 vs 67 fps, 1080p to 4K, M5 Ultra).
-    public var scaler: ScalerKind = .lanczos
+    /// Scaler hardware by default: as fast as GPU Lanczos (69 vs 68 fps, 1080p to 4K, M5 Ultra) with the
+    /// GPU idle. Apple's ML upscaler is ~50x slower.
+    public var scaler: ScalerKind = .hardware
     /// HEVC constant quality, 0.0 (smallest) to 1.0 (best).
     public var quality: Double = 0.65
     public var encoder: EncoderKind = .mediaEngine
