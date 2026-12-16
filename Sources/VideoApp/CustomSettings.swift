@@ -105,7 +105,7 @@ struct CustomSettingsView: View {
                 }
                 LabeledContent("Quality") {
                     HStack {
-                        Slider(value: $settings.quality, in: 0.3...0.95, step: 0.05) {
+                        Slider(value: $settings.quality, in: 0.3...1.0, step: 0.05) {
                             EmptyView()
                         } minimumValueLabel: {
                             Text("Smaller").font(.caption)
@@ -114,6 +114,10 @@ struct CustomSettingsView: View {
                         }
                         Text("\(Int((settings.quality * 100).rounded()))").monospacedDigit().frame(width: 28)
                     }
+                }
+                if settings.quality > 0.9 {
+                    Text("Above 90 files get much bigger for a difference that's hard to see.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 Picker("File type", selection: $settings.container) {
                     Text(".mov (QuickTime)").tag(CustomSettings.Container.mov)
