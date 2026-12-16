@@ -1,6 +1,6 @@
 import Foundation
 
-/// Uses FFmpeg (if installed, e.g. `brew install ffmpeg`) only to unpack containers macOS can't
+/// Uses FFmpeg (bundled by scripts/build-ffmpeg.sh + make-app.sh, or installed with Homebrew) only to unpack containers macOS can't
 /// read, such as MKV, into a temporary MOV. Video is copied untouched; audio is copied when
 /// AVFoundation can handle it, otherwise converted (FLAC → ALAC lossless, DTS/TrueHD/Opus → AAC).
 /// Decoding and encoding of the video still happen on the Media Engine.
@@ -12,10 +12,14 @@ public enum FFmpeg {
     /// Containers that always go through FFmpeg.
     static let containers: Set<String> = ["mkv", "webm", "avi", "wmv", "flv", "ts", "m2ts", "mts", "vob", "mpg", "mpeg"]
 
+    /// Looks in the app bundle (Contents/MacOS, put there by scripts/make-app.sh), then in
+    /// $CONVERTOR_FFMPEG_DIR, then in the usual Homebrew/MacPorts folders.
     static func tool(_ name: String) -> URL? {
         if let bundled = Bundle.main.url(forAuxiliaryExecutable: name),
            FileManager.default.isExecutableFile(atPath: bundled.path) { return bundled }
-        for folder in searchFolders {
+        var folders = searchFolders
+        if let custom = ProcessInfo.processInfo.environment["CONVERTOR_FFMPEG_DIR"] { folders.insert(custom, at: 0) }
+        for folder in folders {
             let url = URL(fileURLWithPath: folder).appendingPathComponent(name)
             if FileManager.default.isExecutableFile(atPath: url.path) { return url }
         }

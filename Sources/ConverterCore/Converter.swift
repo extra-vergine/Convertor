@@ -77,7 +77,8 @@ public final class Converter {
         var remuxed: URL?
         defer { if let remuxed { try? fileManager.removeItem(at: remuxed) } }
         let ext = input.pathExtension.lowercased()
-        if FFmpeg.containers.contains(ext) || !(try await asset.load(.isReadable)) {
+        let needsRemux = FFmpeg.containers.contains(ext) ? true : !(try await asset.load(.isReadable))
+        if needsRemux {
             // MKV and friends: FFmpeg copies the streams into a temporary MOV next to the output.
             guard FFmpeg.isAvailable else { throw ConverterError.ffmpegMissing(ext) }
             try Self.checkSpace(in: folder, needed: inputBytes + 1_000_000_000)

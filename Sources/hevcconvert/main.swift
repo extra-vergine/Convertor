@@ -56,13 +56,24 @@ let output = outputPath.map { URL(fileURLWithPath: $0) } ?? input.deletingLastPa
 
 let stderr = FileHandle.standardError
 do {
-    let report = try await Converter().convert(
-        input: input, output: output, options: options,
-        log: { stderr.write(Data(($0 + "\n").utf8)) },
-        progress: { p in
-            let eta = p.secondsLeft.map { String(format: "  ETA %.0fs", $0) } ?? ""
-            stderr.write(Data(String(format: "\r%5.1f%%  %.1f fps%@   ", p.fraction * 100, p.fps, eta).utf8))
-        })
+    let conversion = Task {
+        try await Converter().convert(
+            input: input, output: output, options: options,
+            log: { stderr.write(Data(($0 + "\n").utf8)) },
+            progress: { p in
+                let eta = p.secondsLeft.map { String(format: "  ETA %.0fs", $0) } ?? ""
+                stderr.write(Data(String(format: "\r%5.1f%%  %.1f fps%@   ", p.fraction * 100, p.fps, eta).utf8))
+            })
+    }
+    // Ctrl-C cancels cleanly: the temporary file is removed and nothing half-written is left.
+    signal(SIGINT, SIG_IGN)
+    let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
+    interrupt.setEventHandler {
+        stderr.write(Data("\nCancelling…\n".utf8))
+        conversion.cancel()
+    }
+    interrupt.resume()
+    let report = try await conversion.value
     stderr.write(Data("\n".utf8))
     let megabytes = Double(report.outputBytes) / 1_000_000
     print(String(format: "%@  %dx%d → %dx%d  %d frames in %.1fs (%.1f fps)  %.1f MB  → %@",
@@ -70,6 +81,8 @@ do {
                  Int(report.sourceSize.width), Int(report.sourceSize.height),
                  Int(report.outputSize.width), Int(report.outputSize.height),
                  report.frames, report.seconds, report.framesPerSecond, megabytes, output.path))
+} catch is CancellationError {
+    fail("\nCancelled. No output was written.")
 } catch {
     fail("\nError: \(error.localizedDescription)")
 }

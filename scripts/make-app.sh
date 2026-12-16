@@ -22,6 +22,14 @@ for b in "$bin"/Convertor_*.bundle; do
   (cd "$src" && find . -mindepth 1 -maxdepth 1 ! -name Info.plist ! -name Contents -exec cp -R {} "$OLDPWD/$app/Contents/Resources/$target/" \;)
 done
 cp Support/Info.plist "$app/Contents/Info.plist"
+# FFmpeg (for MKV and friends), if built with scripts/build-ffmpeg.sh.
+if [[ -x Vendor/ffmpeg/bin/ffmpeg && -x Vendor/ffmpeg/bin/ffprobe ]]; then
+  cp Vendor/ffmpeg/bin/ffmpeg Vendor/ffmpeg/bin/ffprobe "$app/Contents/MacOS/"
+  codesign --force --sign - "$app/Contents/MacOS/ffmpeg" "$app/Contents/MacOS/ffprobe"
+  echo "Bundled FFmpeg"
+else
+  echo "Note: no FFmpeg bundled (run scripts/build-ffmpeg.sh to read MKV files)"
+fi
 codesign --force --sign - "$app"
 echo "Built $app"
 

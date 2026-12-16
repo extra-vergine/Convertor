@@ -27,7 +27,7 @@ public enum ConverterError: LocalizedError {
             return "Not enough free space: needs about \(f.string(fromByteCount: needed)), \(f.string(fromByteCount: available)) free."
         case .skipped(let why): return "Skipped: \(why)."
         case .verificationFailed(let why): return "The converted file failed its check: \(why)."
-        case .ffmpegMissing(let ext): return "FFmpeg is needed for .\(ext) files. Install it (brew install ffmpeg), then Retry Failed."
+        case .ffmpegMissing(let ext): return "FFmpeg is needed for .\(ext) files and isn't in this build of Convertor. Build it with scripts/build-ffmpeg.sh, rebuild the app, then Retry Failed."
         case .ffmpeg(let message): return "FFmpeg couldn't read the file: \(message)"
         case .outputExists(let url): return "\(url.path) already exists."
         case .pixelBuffer(let status): return "Could not allocate a pixel buffer (CVReturn \(status))."
