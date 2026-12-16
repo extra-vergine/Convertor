@@ -6,6 +6,7 @@ import Observation
 enum Preset: String, CaseIterable, Identifiable, Codable {
     case uhd = "4k"
     case sameSize = "same"
+    case custom
 
     var id: Self { self }
 
@@ -13,6 +14,7 @@ enum Preset: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .uhd: "HEVC, 4K"
         case .sameSize: "HEVC, same size"
+        case .custom: "Custom"
         }
     }
 
@@ -20,6 +22,7 @@ enum Preset: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .uhd: "Upscales to fit 3840×2160 and converts to HEVC."
         case .sameSize: "Converts to HEVC and keeps the original size. Usually a much smaller file."
+        case .custom: CustomSettings.current.summary
         }
     }
 
@@ -27,13 +30,21 @@ enum Preset: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .uhd: "4K HEVC"
         case .sameSize: "HEVC"
+        case .custom: "Custom HEVC"
         }
     }
 
-    func options(settings: EngineSettings) -> ConversionOptions {
+    func options(settings: EngineSettings, custom: CustomSettings?) -> ConversionOptions {
         var options = ConversionOptions()
         options.encoder = settings.encoder
         switch self {
+        case .custom:
+            let custom = custom ?? CustomSettings()
+            options.targetBox = custom.size.box
+            options.scaler = custom.size == .original ? .none : settings.scaler
+            options.quality = custom.quality
+            options.audio = custom.audio
+            options.includeSubtitles = custom.subtitles
         case .uhd:
             options.targetBox = CGSize(width: 3840, height: 2160)
             options.scaler = settings.scaler
@@ -45,10 +56,9 @@ enum Preset: String, CaseIterable, Identifiable, Codable {
         return options
     }
 
-    /// True if `url` looks like a file this app wrote, e.g. "Film (4K HEVC).mov".
+    /// True if `url` looks like a file this app wrote, e.g. "Film (4K HEVC).mov" or "Film (1080p HEVC).mp4".
     static func isOutput(_ url: URL) -> Bool {
-        let name = url.deletingPathExtension().lastPathComponent
-        return allCases.contains { name.hasSuffix("(\($0.fileSuffix))") }
+        url.deletingPathExtension().lastPathComponent.hasSuffix(" HEVC)")
     }
 }
 
@@ -64,6 +74,8 @@ final class Job: Identifiable {
     let input: URL
     let preset: Preset
     let settings: EngineSettings
+    /// The Custom settings at the time the file was added (nil for the fixed presets).
+    let custom: CustomSettings?
     var state: State = .waiting
     var progress: Double = 0
     var live: ConversionProgress?
@@ -72,18 +84,24 @@ final class Job: Identifiable {
 
     /// Always the same name, so a re-run finds an earlier result and skips the file.
     var output: URL {
-        input.deletingLastPathComponent()
-            .appendingPathComponent("\(input.deletingPathExtension().lastPathComponent) (\(preset.fileSuffix))")
-            .appendingPathExtension("mov")
+        let folder = custom?.outputFolder.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? input.deletingLastPathComponent()
+        let suffix = custom?.fileSuffix ?? preset.fileSuffix
+        return folder
+            .appendingPathComponent("\(input.deletingPathExtension().lastPathComponent) (\(suffix))")
+            .appendingPathExtension(custom?.container.rawValue ?? "mov")
     }
+
+    var options: ConversionOptions { preset.options(settings: settings, custom: custom) }
 
     var isFinished: Bool { state != .waiting && state != .running }
 
-    init(id: UUID = UUID(), input: URL, preset: Preset, settings: EngineSettings) {
+    init(id: UUID = UUID(), input: URL, preset: Preset, settings: EngineSettings, custom: CustomSettings? = nil) {
         self.id = id
         self.input = input
         self.preset = preset
         self.settings = settings
+        self.custom = preset == .custom ? (custom ?? CustomSettings.current) : nil
     }
 
     func cancel() {
@@ -138,14 +156,15 @@ final class ConversionQueue {
     func add(_ urls: [URL]) {
         let preset = preset
         let settings = EngineSettings.current
+        let custom = preset == .custom ? CustomSettings.current : nil
         isScanning = true
         Task.detached(priority: .userInitiated) {
             let files = urls.flatMap { Self.movies(in: $0) }
             await MainActor.run {
-                let known = Set(self.jobs.filter { $0.state != .cancelled }
-                    .map { "\($0.input.path)|\($0.preset.rawValue)" })
-                let new = files.filter { !known.contains("\($0.path)|\(preset.rawValue)") }
-                self.jobs.append(contentsOf: new.map { Job(input: $0, preset: preset, settings: settings) })
+                let known = Set(self.jobs.filter { $0.state != .cancelled }.map(\.output.path))
+                let new = files.map { Job(input: $0, preset: preset, settings: settings, custom: custom) }
+                    .filter { !known.contains($0.output.path) }
+                self.jobs.append(contentsOf: new)
                 self.isScanning = false
                 if !new.isEmpty { Log.write("Added \(new.count) file(s) as \(preset.title).") }
                 self.save()
@@ -208,7 +227,7 @@ final class ConversionQueue {
         job.state = .running
         job.progress = 0
         save()
-        Log.write("Start: \(job.input.path) → \(job.preset.title), \(job.settings.shortDescription(upscaled: job.preset == .uhd))")
+        Log.write("Start: \(job.input.path) → \(job.custom?.summary ?? job.preset.title), \(job.settings.shortDescription(upscaled: job.preset != .sameSize))")
 
         job.task = Task {
             if FileManager.default.fileExists(atPath: job.output.path) {
@@ -226,7 +245,7 @@ final class ConversionQueue {
     private func convert(_ job: Job) async {
         do {
             let report = try await Converter().convert(
-                input: job.input, output: job.output, options: job.preset.options(settings: job.settings),
+                input: job.input, output: job.output, options: job.options,
                 progress: { p in Task { @MainActor in job.progress = p.fraction; job.live = p } })
             job.progress = 1
             job.state = .done
@@ -292,6 +311,7 @@ final class ConversionQueue {
             var state: String
             var message: String?
             var summary: String?
+            var custom: CustomSettings?
         }
         var entries: [Entry]
         var pauseReason: String?
@@ -315,7 +335,8 @@ final class ConversionQueue {
             }
             return Saved.Entry(id: job.id, input: job.input.path, preset: job.preset,
                                encoder: job.settings.encoder.rawValue, scaler: job.settings.scaler.rawValue,
-                               state: state, message: message, summary: job.summary.isEmpty ? nil : job.summary)
+                               state: state, message: message, summary: job.summary.isEmpty ? nil : job.summary,
+                               custom: job.custom)
         }
         // A pause the user chose stays; a drive or space pause is re-checked on the next launch.
         let saved = Saved(entries: entries, pauseReason: pauseReason == Self.userPause ? pauseReason : nil)
@@ -333,7 +354,7 @@ final class ConversionQueue {
             let settings = EngineSettings(encoder: EncoderKind(rawValue: entry.encoder) ?? .mediaEngine,
                                           scaler: ScalerKind(rawValue: entry.scaler) ?? .lanczos)
             let job = Job(id: entry.id, input: URL(fileURLWithPath: entry.input), preset: entry.preset,
-                          settings: settings)
+                          settings: settings, custom: entry.custom)
             switch entry.state {
             case "done": job.state = .done; job.progress = 1
             case "cancelled": job.state = .cancelled

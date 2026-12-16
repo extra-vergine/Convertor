@@ -11,6 +11,15 @@ public enum EncoderKind: String, CaseIterable, Sendable {
     case cpu
 }
 
+public enum AudioMode: String, CaseIterable, Codable, Sendable {
+    /// Copy every audio track untouched (re-encoded to AAC only if the container can't hold it).
+    case keep
+    /// One stereo AAC track per source track.
+    case aacStereo
+    /// No audio.
+    case none
+}
+
 public struct ConversionProgress: Sendable {
     public var fraction: Double
     public var frames: Int
@@ -32,6 +41,8 @@ public struct ConversionOptions: Sendable {
     public var maxSeconds: Double?
     /// Skip sources that are already HEVC and need no resizing (nothing to gain).
     public var skipIfAlreadyHEVC = false
+    public var audio: AudioMode = .keep
+    public var includeSubtitles = true
 
     public init() {}
 }
@@ -190,10 +201,10 @@ public final class Converter {
 
         // Audio: copy it untouched when the container allows, otherwise re-encode to AAC.
         var audioPairs: [(AVAssetReaderTrackOutput, AVAssetWriterInput)] = []
-        for track in audioTracks {
+        for track in options.audio == .none ? [] : audioTracks {
             let hint = try await track.load(.formatDescriptions).first
             let passthrough = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: hint)
-            if writer.canAdd(passthrough) {
+            if options.audio == .keep && writer.canAdd(passthrough) {
                 let out = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
                 out.alwaysCopiesSampleData = false
                 reader.add(out)
@@ -268,9 +279,9 @@ public final class Converter {
             await writer.finishWriting()
             if writer.status != .completed { throw ConverterError.writer(writer.error) }
             try await Self.verify(temporary, expectedDuration: timeRange.duration.seconds, frames: frames)
-            var subtitlesEmbedded = FFmpeg.isAvailable
+            var subtitlesEmbedded = FFmpeg.isAvailable || !options.includeSubtitles
             do {
-                try await Self.addSubtitles(from: input, to: temporary, log: log)
+                if options.includeSubtitles { try await Self.addSubtitles(from: input, to: temporary, log: log) }
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -326,7 +337,8 @@ public final class Converter {
         let all = inside + sidecars
         guard !all.isEmpty else { return }
         let withSubtitles = movie.deletingLastPathComponent()
-            .appendingPathComponent(".\(movie.deletingPathExtension().lastPathComponent).subs.mov")
+            .appendingPathComponent(".\(movie.deletingPathExtension().lastPathComponent).subs")
+            .appendingPathExtension(movie.pathExtension)
         try? FileManager.default.removeItem(at: withSubtitles)
         do {
             try await FFmpeg.addSubtitles(all, to: movie, output: withSubtitles)

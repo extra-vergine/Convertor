@@ -1,0 +1,156 @@
+import AppKit
+import ConverterCore
+import SwiftUI
+
+/// The detailed settings behind the "Custom" choice. Remembered between launches, and copied into
+/// each file added with it, so changing them later doesn't affect files already in the queue.
+struct CustomSettings: Codable, Equatable {
+    enum Size: String, Codable, CaseIterable, Identifiable {
+        case original, hd720, hd1080, qhd1440, uhd4k
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .original: "Original size"
+            case .hd720: "720p (1280×720)"
+            case .hd1080: "1080p (1920×1080)"
+            case .qhd1440: "1440p (2560×1440)"
+            case .uhd4k: "4K (3840×2160)"
+            }
+        }
+
+        var shortName: String {
+            switch self {
+            case .original: ""
+            case .hd720: "720p"
+            case .hd1080: "1080p"
+            case .qhd1440: "1440p"
+            case .uhd4k: "4K"
+            }
+        }
+
+        /// Output is fit inside this box (up or down), keeping the aspect ratio.
+        var box: CGSize? {
+            switch self {
+            case .original: nil
+            case .hd720: CGSize(width: 1280, height: 720)
+            case .hd1080: CGSize(width: 1920, height: 1080)
+            case .qhd1440: CGSize(width: 2560, height: 1440)
+            case .uhd4k: CGSize(width: 3840, height: 2160)
+            }
+        }
+    }
+
+    enum Container: String, Codable, CaseIterable, Identifiable {
+        case mov, mp4
+        var id: Self { self }
+    }
+
+    var size: Size = .uhd4k
+    var quality: Double = 0.65
+    var container: Container = .mov
+    var audio: AudioMode = .keep
+    var subtitles = true
+    /// nil writes the result next to the original.
+    var outputFolder: String?
+
+    /// Goes into the file name, e.g. "Film (1080p HEVC).mp4".
+    var fileSuffix: String { size == .original ? "HEVC" : "\(size.shortName) HEVC" }
+
+    var summary: String {
+        var parts = [size.title, "quality \(Int((quality * 100).rounded()))", ".\(container.rawValue)"]
+        switch audio {
+        case .keep: parts.append("audio kept")
+        case .aacStereo: parts.append("stereo AAC")
+        case .none: parts.append("no audio")
+        }
+        parts.append(subtitles ? "subtitles" : "no subtitles")
+        if let outputFolder { parts.append("→ \(URL(fileURLWithPath: outputFolder).lastPathComponent)") }
+        return parts.joined(separator: " · ")
+    }
+
+    private static let key = "customSettings"
+
+    static var current: CustomSettings {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: key),
+                  let settings = try? JSONDecoder().decode(CustomSettings.self, from: data) else { return CustomSettings() }
+            return settings
+        }
+        set {
+            UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: key)
+        }
+    }
+}
+
+struct CustomSettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var settings = CustomSettings.current
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Picker("Size", selection: $settings.size) {
+                    ForEach(CustomSettings.Size.allCases) { Text($0.title).tag($0) }
+                }
+                LabeledContent("Quality") {
+                    HStack {
+                        Slider(value: $settings.quality, in: 0.3...0.95, step: 0.05) {
+                            EmptyView()
+                        } minimumValueLabel: {
+                            Text("Smaller").font(.caption)
+                        } maximumValueLabel: {
+                            Text("Better").font(.caption)
+                        }
+                        Text("\(Int((settings.quality * 100).rounded()))").monospacedDigit().frame(width: 28)
+                    }
+                }
+                Picker("File type", selection: $settings.container) {
+                    Text(".mov (QuickTime)").tag(CustomSettings.Container.mov)
+                    Text(".mp4").tag(CustomSettings.Container.mp4)
+                }
+                Picker("Audio", selection: $settings.audio) {
+                    Text("Keep all tracks as they are").tag(AudioMode.keep)
+                    Text("Stereo AAC").tag(AudioMode.aacStereo)
+                    Text("No audio").tag(AudioMode.none)
+                }
+                Toggle("Keep subtitles", isOn: $settings.subtitles)
+                LabeledContent("Save to") {
+                    HStack {
+                        Text(settings.outputFolder.map { URL(fileURLWithPath: $0).lastPathComponent }
+                             ?? "Next to the original")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        if settings.outputFolder != nil {
+                            Button("Reset") { settings.outputFolder = nil }
+                        }
+                        Button("Choose…") { chooseFolder() }
+                    }
+                }
+            }
+            .formStyle(.grouped)
+
+            HStack {
+                Text("Upscaler and encoder come from Settings (⌘,).").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Use These Settings") {
+                    CustomSettings.current = settings
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding([.horizontal, .bottom], 20)
+        }
+        .frame(width: 480)
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Save Here"
+        if panel.runModal() == .OK, let url = panel.url { settings.outputFolder = url.path }
+    }
+}

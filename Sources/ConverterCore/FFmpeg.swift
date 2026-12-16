@@ -96,7 +96,8 @@ public enum FFmpeg {
         for (i, subtitle) in subtitles.enumerated() {
             if let language = subtitle.language { arguments += ["-metadata:s:s:\(i)", "language=\(language)"] }
         }
-        arguments += ["-map_metadata", "0", "-f", "mov", output.path]
+        let format = output.pathExtension.lowercased() == "mp4" ? "mp4" : "mov"
+        arguments += ["-map_metadata", "0", "-f", format, output.path]
         _ = try await run(ffmpeg, arguments)
         try Task.checkCancellation()
     }

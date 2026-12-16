@@ -35,6 +35,8 @@ struct ContentView: View {
     @Environment(SystemMonitor.self) private var monitor
     @State private var isTargeted = false
     @State private var isImporting = false
+    @State private var isEditingCustom = false
+    @State private var customSummary = CustomSettings.current.summary
 
     var body: some View {
         @Bindable var queue = queue
@@ -45,10 +47,15 @@ struct ContentView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
 
-            Text(queue.preset.detail)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .firstTextBaseline) {
+                Text(queue.preset == .custom ? customSummary : queue.preset.detail)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if queue.preset == .custom {
+                    Button("Edit…") { isEditingCustom = true }
+                }
+            }
 
             dropZone
 
@@ -91,6 +98,12 @@ struct ContentView: View {
         }
         .padding(20)
         .frame(width: 520)
+        .onChange(of: queue.preset) { _, preset in
+            if preset == .custom { isEditingCustom = true }
+        }
+        .sheet(isPresented: $isEditingCustom, onDismiss: { customSummary = CustomSettings.current.summary }) {
+            CustomSettingsView()
+        }
         .onChange(of: queue.runningJob?.id, initial: true) { _, running in
             if running != nil { monitor.start() } else { monitor.stop() }
         }
