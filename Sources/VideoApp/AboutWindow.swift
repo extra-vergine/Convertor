@@ -87,9 +87,8 @@ private struct AboutView: View {
                 Text(version)
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                Text("© René Nessler")
-                    .font(.callout)
-                    .padding(.top, 4)
+                CompanyMark()
+                    .padding(.top, 14)
                     .padding(.bottom, 20)
             }
             .frame(maxWidth: .infinity)
@@ -97,6 +96,47 @@ private struct AboutView: View {
         .frame(width: width)
         .ignoresSafeArea()
     }
+}
+
+/// René's company: the Capricorn goat, the name in Space Age, "Designed in Switzerland".
+/// Used in the About box and in Help.
+struct CompanyMark: View {
+    var body: some View {
+        VStack(spacing: 5) {
+            if let logo = Company.logo {
+                Image(nsImage: logo)
+                    .renderingMode(.template)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(height: 40)
+                    .foregroundStyle(.primary)
+            }
+            Text(Company.name.uppercased())
+                .font(SpaceAgeFont.font(size: 13))
+                .tracking(SpaceAgeFont.isAvailable ? 1.5 : 3)
+            Text("Designed in Switzerland by René Nessler")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(Company.copyright)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+enum Company {
+    static let name = "Capricorn labs"
+    static var copyright: String {
+        Bundle.main.infoDictionary?["NSHumanReadableCopyright"] as? String ?? "© 2026 Capricorn labs"
+    }
+    /// Resources/Brand/CapricornLogo.png (from René's Capricorn.svg), drawn in the text colour.
+    static let logo: NSImage? = {
+        guard let url = AppResources.url(forResource: "CapricornLogo", withExtension: "png", subdirectory: "Brand"),
+              let image = NSImage(contentsOf: url) else { return nil }
+        image.isTemplate = true
+        return image
+    }()
 }
 
 /// The About artwork (the same picture as Vector's and Inspector's), at Resources/About/AboutArtwork.jpg

@@ -19,10 +19,13 @@ struct ConvertorApp: App {
             CommandGroup(replacing: .appInfo) {
                 Button("About Convertor") { AboutWindow.show() }
             }
-            CommandGroup(after: .help) {
-                Button("Show Log") { NSWorkspace.shared.open(Log.url) }
-            }
+            HelpCommands()
         }
+
+        Window("Convertor Help", id: "help") {
+            HelpView()
+        }
+        .windowResizability(.contentSize)
 
         Settings {
             SettingsView()

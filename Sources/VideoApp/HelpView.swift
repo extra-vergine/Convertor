@@ -1,0 +1,72 @@
+import AppKit
+import SwiftUI
+
+/// Help › Convertor Help, plus Show Log.
+struct HelpCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(replacing: .help) {
+            Button("Convertor Help") { openWindow(id: "help") }
+                .keyboardShortcut("?", modifiers: .command)
+            Divider()
+            Button("Show Log") { NSWorkspace.shared.open(Log.url) }
+        }
+    }
+}
+
+/// A short guide to Convertor, with Capricorn labs at the bottom.
+struct HelpView: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Convertor Help").font(.title.bold())
+
+                topic("Converting", """
+                Pick a preset at the top, then drop movies or whole folders onto the window (or click Choose…). \
+                Files convert one after another on the Media Engine. Originals are never changed: the result is \
+                saved next to the original, for example "Film (4K HEVC).mov".
+                """)
+                topic("Presets", """
+                HEVC, 4K upscales to fit 3840×2160. HEVC, same size keeps the size and usually makes a much smaller file. \
+                Audio only saves the sound as .m4a. Custom has every detail: size up to 8K, quality or bit rate (VBR/CBR), \
+                file type, audio, de-noise, de-comb, subtitles, black-bar removal and the output folder.
+                """)
+                topic("Preview, trim, name and tags", """
+                Click the play button on a row (or double-click it). Scrub through the movie, press I to set the In point \
+                and O to set the Out point, and give the result its own file name, title, artist, year, genre and description. \
+                A waiting file waits while the window is open; a file that is converting starts over when you apply.
+                """)
+                topic("The queue", """
+                The line above the list shows "File 12 of 240 · about 9 h left"; the Dock icon shows the files and time left. \
+                The queue is saved, so it continues after quitting or a crash. If a drive is disconnected or full, Convertor \
+                pauses and continues when the drive comes back. Files that already have a result are skipped.
+                """)
+                topic("MKV, subtitles and HDR", """
+                MKV, AVI and TS files are unpacked with the built-in FFmpeg; the video is still decoded and encoded on the \
+                Media Engine. Text subtitles inside the file, and .srt/.vtt files with the same name next to it, become \
+                switchable subtitle tracks. HDR movies are skipped for now, so they keep their HDR.
+                """)
+                topic("Settings (⌘,)", """
+                Appearance (System, Light, Dark), the encoder (Media Engine or CPU) and the upscaler: Scaler hardware \
+                (fastest, recommended), GPU (fast) or ML super resolution (slowest).
+                """)
+                topic("If something goes wrong", """
+                Help › Show Log opens the log with every step and error. Retry Failed in the main window tries failed files again.
+                """)
+
+                Divider().padding(.top, 4)
+                CompanyMark().frame(maxWidth: .infinity)
+            }
+            .padding(24)
+        }
+        .frame(width: 520, height: 620)
+    }
+
+    private func topic(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.headline)
+            Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}

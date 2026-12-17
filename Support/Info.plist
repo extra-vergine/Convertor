@@ -22,6 +22,8 @@
 	<string>26.0</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.video</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 Capricorn labs. Designed in Switzerland by René Nessler.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

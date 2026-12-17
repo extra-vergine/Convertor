@@ -63,3 +63,7 @@ used by the app's presets.
 
 - 8-bit SDR output only; HDR / 10-bit sources are converted to 8-bit.
 - Subtitles and chapters are dropped.
+
+---
+
+Convertor is made by **Capricorn labs**, designed in Switzerland by René Nessler.
