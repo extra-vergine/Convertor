@@ -589,7 +589,7 @@ struct JobEdits: Codable, Equatable {
 /// Banners for "finished" and "paused" (the first batch asks for permission).
 enum Notifier {
     static func requestPermission() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
     static func post(title: String, body: String) {

@@ -88,13 +88,29 @@ public enum FFmpeg {
                              range: (start: Double, length: Double)? = nil,
                              metadata: [(String, String)] = []) async throws {
         guard let ffmpeg = tool("ffmpeg") else { throw ConverterError.ffmpegMissing("srt") }
+        var subtitles = subtitles
+        var trimmedFiles: [URL] = []
+        defer { for file in trimmedFiles { try? FileManager.default.removeItem(at: file) } }
+        if let range {
+            // A trimmed movie: every cue is moved and cut to the kept part via a temporary .srt.
+            var trimmed: [Subtitle] = []
+            for (n, subtitle) in subtitles.enumerated() {
+                let srt = movie.deletingLastPathComponent()
+                    .appendingPathComponent(".\(movie.deletingPathExtension().lastPathComponent).sub\(n).srt")
+                trimmedFiles.append(srt)
+                _ = try await run(ffmpeg, ["-nostdin", "-hide_banner", "-v", "error", "-y", "-i", subtitle.file.path,
+                                           "-map", subtitle.stream.map { "0:\($0)" } ?? "0:s:0",
+                                           "-c:s", "srt", "-f", "srt", srt.path])
+                let text = try String(contentsOf: srt, encoding: .utf8)
+                try SRT.trim(text, start: range.start, length: range.length).write(to: srt, atomically: true, encoding: .utf8)
+                trimmed.append(Subtitle(file: srt, stream: nil, language: subtitle.language))
+            }
+            subtitles = trimmed
+        }
         var inputs: [URL] = [movie]
         var arguments = ["-nostdin", "-hide_banner", "-v", "error", "-y", "-i", movie.path]
         for subtitle in subtitles where !inputs.contains(subtitle.file) {
             inputs.append(subtitle.file)
-            if let range {
-                arguments += ["-ss", String(format: "%.3f", range.start), "-t", String(format: "%.3f", range.length)]
-            }
             arguments += ["-i", subtitle.file.path]
         }
         arguments += ["-map", "0"]
@@ -108,7 +124,15 @@ public enum FFmpeg {
         }
         let format = output.pathExtension.lowercased() == "mp4" ? "mp4" : "mov"
         arguments += ["-map_metadata", "0"]
-        for (key, value) in metadata { arguments += ["-metadata", "\(key)=\(value)"] }
+        if format == "mov" {
+            // Keep the QuickTime tags AVFoundation wrote (com.apple.quicktime.title …) as they are.
+            arguments += ["-movflags", "+use_metadata_tags"]
+            for key in ["encoder", "major_brand", "minor_version", "compatible_brands"] {
+                arguments += ["-metadata", "\(key)="]
+            }
+        } else {
+            for (key, value) in metadata { arguments += ["-metadata", "\(key)=\(value)"] }
+        }
         arguments += ["-f", format, output.path]
         _ = try await run(ffmpeg, arguments)
         try Task.checkCancellation()
@@ -205,6 +229,40 @@ public enum FFmpeg {
         } onCancel: {
             if process.isRunning { process.terminate() }
         }
+    }
+}
+
+/// Moves and cuts the cues of an .srt to a trimmed part of the movie.
+enum SRT {
+    static func trim(_ text: String, start: Double, length: Double) -> String {
+        let blocks = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n\n")
+        var out: [String] = []
+        for block in blocks {
+            var lines = block.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            while lines.first?.isEmpty == true { lines.removeFirst() }
+            guard let timing = lines.firstIndex(where: { $0.contains("-->") }) else { continue }
+            let parts = lines[timing].components(separatedBy: "-->")
+            guard parts.count == 2, let from = seconds(parts[0]), let to = seconds(parts[1]) else { continue }
+            let newFrom = max(from - start, 0), newTo = min(to - start, length)
+            guard newTo > newFrom + 0.01 else { continue } // outside the kept part
+            let body = lines[(timing + 1)...].joined(separator: "\n").trimmingCharacters(in: .newlines)
+            guard !body.isEmpty else { continue }
+            out.append("\(out.count + 1)\n\(stamp(newFrom)) --> \(stamp(newTo))\n\(body)")
+        }
+        return out.joined(separator: "\n\n") + "\n"
+    }
+
+    /// "01:02:03,456" → seconds.
+    static func seconds(_ text: String) -> Double? {
+        let clean = text.trimmingCharacters(in: .whitespaces).split(separator: " ").first.map(String.init) ?? ""
+        let fields = clean.replacingOccurrences(of: ",", with: ".").split(separator: ":")
+        guard fields.count == 3, let h = Double(fields[0]), let m = Double(fields[1]), let s = Double(fields[2]) else { return nil }
+        return h * 3600 + m * 60 + s
+    }
+
+    static func stamp(_ seconds: Double) -> String {
+        let ms = Int((seconds * 1000).rounded())
+        return String(format: "%02d:%02d:%02d,%03d", ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
     }
 }
 

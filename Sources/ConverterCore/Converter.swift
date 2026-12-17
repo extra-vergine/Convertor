@@ -185,13 +185,13 @@ public final class Converter {
             // The temporary copy goes on the Mac's internal SSD when it has room, so the external
             // drive only reads; otherwise next to the output.
             let name = ".\(output.deletingPathExtension().lastPathComponent).remux.mov"
-            let internal = fileManager.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            let cacheFolder = fileManager.urls(for: .cachesDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("Convertor/Remux", isDirectory: true)
-            try? fileManager.createDirectory(at: internal, withIntermediateDirectories: true)
+            try? fileManager.createDirectory(at: cacheFolder, withIntermediateDirectories: true)
             let needed = inputBytes + 1_000_000_000
             let temporary: URL
-            if (try? Self.checkSpace(in: internal, needed: needed + 10_000_000_000)) != nil {
-                temporary = internal.appendingPathComponent(name)
+            if (try? Self.checkSpace(in: cacheFolder, needed: needed + 10_000_000_000)) != nil {
+                temporary = cacheFolder.appendingPathComponent(name)
             } else {
                 try Self.checkSpace(in: folder, needed: needed)
                 temporary = folder.appendingPathComponent(name)
@@ -434,7 +434,7 @@ public final class Converter {
                     var lastReport = Date.distantPast
                     func emit(_ buffer: CVPixelBuffer, _ sourceTime: CMTime) async throws {
                         // The reader can hand over a frame just before the In point; leave it out.
-                        guard sourceTime >= offset else { return }
+                        guard sourceTime >= offset, sourceTime < timeRange.end else { return }
                         let time = sourceTime - offset
                         let scaled = try await scaler.scale(buffer, time: time)
                         try await Self.waitUntilReady(videoInput, writer: writer)
