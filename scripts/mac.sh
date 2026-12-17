@@ -92,9 +92,11 @@ install)
 release)
     build release
     app="$(app_path release)"
-    identity=$(security find-identity -v -p codesigning 2>/dev/null | grep -o '"Developer ID Application[^"]*"' | head -1 | tr -d '"' || true)
+    # Sign by the certificate's SHA-1: codesign can't find a name with an accent such as "René" by name.
+    line=$(security find-identity -v -p codesigning 2>/dev/null | grep '"Developer ID Application' | head -1 || true)
+    identity=$(echo "$line" | awk '{print $2}')
     if [ -n "$identity" ]; then
-        echo "Signing with $identity (hardened runtime)…"
+        echo "Signing with $(echo "$line" | cut -d '"' -f 2) (hardened runtime)…"
         for tool in "$app/Contents/MacOS/ffmpeg" "$app/Contents/MacOS/ffprobe"; do
             if [ -f "$tool" ]; then codesign --force --options runtime --timestamp --sign "$identity" "$tool"; fi
         done
