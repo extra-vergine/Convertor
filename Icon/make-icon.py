@@ -53,9 +53,10 @@ def foreground():
     # A soft shadow under the tracks and the letter, so they stand out from the artwork.
     letter = Image.new("RGBA", (W, W), (0, 0, 0, 0))
     ld = ImageDraw.Draw(letter)
-    # Size the font so the text is at most 460 px tall and 640 px wide.
+    # Use exactly the font size of Inspector's icon: its rule (at most 460 px tall and 600 px
+    # wide) applied to Inspector's letters "In". CO is wider, so it runs to the icon's edges.
     probe = ImageFont.truetype(font_path, 1000)
-    pb = ld.textbbox((0, 0), TEXT, font=probe)
+    pb = ld.textbbox((0, 0), "In", font=probe)
     k = min(s(460) / (pb[3] - pb[1]), s(600) / (pb[2] - pb[0]))
     font = ImageFont.truetype(font_path, int(1000 * k))
     box = ld.textbbox((0, 0), TEXT, font=font)
