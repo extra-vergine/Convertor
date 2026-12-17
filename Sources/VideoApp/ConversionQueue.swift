@@ -146,7 +146,7 @@ final class Job: Identifiable {
 /// The queue is saved to disk after every change, so it survives quitting, crashes and restarts.
 @MainActor @Observable
 final class ConversionQueue {
-    static let movieExtensions: Set<String> = [
+    nonisolated static let movieExtensions: Set<String> = [
         "mov", "mp4", "m4v", "mkv", "avi", "mts", "m2ts", "ts", "mpg", "mpeg", "wmv", "webm", "3gp", "flv", "vob",
     ]
 
@@ -221,7 +221,7 @@ final class ConversionQueue {
         runNext()
     }
 
-    static let userPause = "Paused"
+    nonisolated static let userPause = "Paused"
 
     // MARK: Adding
 
