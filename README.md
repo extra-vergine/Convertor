@@ -72,4 +72,4 @@ used by the app's presets.
 
 ---
 
-Convertor is made by **Capricorn labs**, designed in Switzerland by René Nessler.
+Convertor is made by **Capricorn Labs**, designed in Switzerland by René Nessler.
