@@ -18,6 +18,9 @@ public enum FFmpeg {
         if let bundled = Bundle.main.url(forAuxiliaryExecutable: name),
            FileManager.default.isExecutableFile(atPath: bundled.path) { return bundled }
         var folders = searchFolders
+        // Where scripts/mac.sh ffmpeg builds it (for hevcconvert and runs from Xcode).
+        folders.insert(FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Developer/Convertor/ffmpeg/bin").path, at: 0)
         if let custom = ProcessInfo.processInfo.environment["CONVERTOR_FFMPEG_DIR"] { folders.insert(custom, at: 0) }
         for folder in folders {
             let url = URL(fileURLWithPath: folder).appendingPathComponent(name)

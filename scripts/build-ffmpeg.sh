@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds a small FFmpeg (ffmpeg + ffprobe) for Convertor into Vendor/ffmpeg/bin.
+# Builds a small FFmpeg (ffmpeg + ffprobe) for Convertor into ~/Library/Developer/Convertor/ffmpeg/bin
+# (outside the repo and iCloud). Run it via scripts/mac.sh ffmpeg.
 # Downloads only the FFmpeg source (~11 MB). No Homebrew, no external libraries, LGPL only.
 # Convertor uses it just to unpack MKV/AVI/TS files and add subtitles; video is still decoded and
 # encoded on the Media Engine. make-app.sh copies the two tools into Convertor.app.
@@ -7,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 VERSION="${FFMPEG_VERSION:-7.1.1}"
-ROOT="$PWD/Vendor/ffmpeg"
+ROOT="${CONVERTOR_FFMPEG_ROOT:-$HOME/Library/Developer/Convertor/ffmpeg}"
 SRC="$ROOT/src/ffmpeg-$VERSION"
 mkdir -p "$ROOT/src"
 
@@ -33,4 +34,4 @@ make -j"$(sysctl -n hw.ncpu)"
 make install
 
 "$ROOT/bin/ffmpeg" -hide_banner -version | head -1
-echo "Built $ROOT/bin/ffmpeg and ffprobe. Now run scripts/make-app.sh."
+echo "Built $ROOT/bin/ffmpeg and ffprobe. Now run scripts/mac.sh build."
