@@ -4,8 +4,23 @@ import UniformTypeIdentifiers
 
 @main
 struct ConvertorApp: App {
-    @State private var queue = ConversionQueue()
+    @State private var queue: ConversionQueue
     @State private var monitor = SystemMonitor()
+
+    init() {
+        Self.moveSettingsFromOldID()
+        _queue = State(initialValue: ConversionQueue())
+    }
+
+    /// The app ID changed from com.extravergine.convertor to com.capricornlabs.convertor (2026-12-17):
+    /// bring the settings across once, so nothing is lost.
+    private static func moveSettingsFromOldID() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: "movedFromExtravergine"),
+              let old = defaults.persistentDomain(forName: "com.extravergine.convertor") else { return }
+        for (key, value) in old where defaults.object(forKey: key) == nil { defaults.set(value, forKey: key) }
+        defaults.set(true, forKey: "movedFromExtravergine")
+    }
 
     var body: some Scene {
         Window("Convertor", id: "main") {

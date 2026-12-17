@@ -7,7 +7,7 @@
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.extravergine.convertor</string>
+	<string>com.capricornlabs.convertor</string>
 	<key>CFBundleName</key>
 	<string>Convertor</string>
 	<key>CFBundleDisplayName</key>

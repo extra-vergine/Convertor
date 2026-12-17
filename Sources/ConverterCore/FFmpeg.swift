@@ -100,7 +100,7 @@ public enum FFmpeg {
                 trimmedFiles.append(srt)
                 _ = try await run(ffmpeg, ["-nostdin", "-hide_banner", "-v", "error", "-y", "-i", subtitle.file.path,
                                            "-map", subtitle.stream.map { "0:\($0)" } ?? "0:s:0",
-                                           "-c:s", "srt", "-f", "srt", srt.path])
+                                           "-c:s", "subrip", "-f", "srt", srt.path])
                 let text = try String(contentsOf: srt, encoding: .utf8)
                 try SRT.trim(text, start: range.start, length: range.length).write(to: srt, atomically: true, encoding: .utf8)
                 trimmed.append(Subtitle(file: srt, stream: nil, language: subtitle.language))
@@ -125,13 +125,11 @@ public enum FFmpeg {
         let format = output.pathExtension.lowercased() == "mp4" ? "mp4" : "mov"
         arguments += ["-map_metadata", "0"]
         if format == "mov" {
-            // Keep the QuickTime tags AVFoundation wrote (com.apple.quicktime.title …) as they are.
-            arguments += ["-movflags", "+use_metadata_tags"]
-            for key in ["encoder", "major_brand", "minor_version", "compatible_brands"] {
-                arguments += ["-metadata", "\(key)="]
-            }
+            // The tags are written again afterwards with AVFoundation (Converter.rewriteTags),
+            // because FFmpeg stores QuickTime tags in a form Finder and Spotlight don't read.
         } else {
             for (key, value) in metadata { arguments += ["-metadata", "\(key)=\(value)"] }
+            arguments += ["-metadata", "encoder="]
         }
         arguments += ["-f", format, output.path]
         _ = try await run(ffmpeg, arguments)
@@ -179,8 +177,11 @@ public enum FFmpeg {
             } else if codec == "flac" {
                 arguments += ["-c:a:\(n)", "alac"]
             } else {
-                let bitrate = (stream.channels ?? 2) > 2 ? "640k" : "256k"
-                arguments += ["-c:a:\(n)", "aac", "-b:a:\(n)", bitrate]
+                // DTS, TrueHD, Opus …: decoded to plain 24-bit PCM, which is as fast as copying.
+                // AVFoundation then encodes it to AAC in parallel with the picture. The channel
+                // layout must be written, or macOS ignores the track.
+                arguments += ["-c:a:\(n)", "pcm_s24le",
+                              "-filter:a:\(n)", "aformat=channel_layouts=7.1|5.1|5.0|quad|stereo|mono"]
             }
         }
         arguments += ["-sn", "-dn", "-map_metadata", "0", "-f", "mov", output.path]

@@ -26,7 +26,7 @@ cd "$SRC"
   --disable-autodetect --disable-network --disable-doc --disable-ffplay --disable-debug \
   --disable-shared --enable-static \
   --disable-devices --disable-hwaccels \
-  --disable-encoders --enable-encoder=aac,alac,movtext,subrip \
+  --disable-encoders --enable-encoder=aac,alac,movtext,subrip,pcm_s16le,pcm_s24le \
   --disable-muxers --enable-muxer=mov,mp4,srt \
   --extra-cflags="-mmacosx-version-min=14.0" --extra-ldflags="-mmacosx-version-min=14.0"
 make -j"$(sysctl -n hw.ncpu)"

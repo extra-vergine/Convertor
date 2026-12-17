@@ -391,7 +391,14 @@ public final class Converter {
         for track in options.audio == .none ? [] : audioTracks {
             let hint = try await track.load(.formatDescriptions).first
             let passthrough = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: hint)
-            if options.audio == .keep && writer.canAdd(passthrough) {
+            let isPCM = hint.map { CMFormatDescriptionGetMediaSubType($0) == kAudioFormatLinearPCM } ?? false
+            if options.audio == .keep && isPCM, let hint,
+               let pair = Self.multichannelAAC(for: track, format: hint, stereoBitrate: options.audioBitrate) {
+                // Uncompressed sound (DTS/TrueHD unpacked by FFmpeg): AAC with every channel kept.
+                reader.add(pair.0)
+                writer.add(pair.1)
+                audioPairs.append(pair)
+            } else if options.audio == .keep && !isPCM && writer.canAdd(passthrough) {
                 let out = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
                 out.alwaysCopiesSampleData = false
                 reader.add(out)
@@ -496,9 +503,17 @@ public final class Converter {
             var subtitlesEmbedded = FFmpeg.isAvailable || !options.includeSubtitles
             do {
                 if options.includeSubtitles || !options.metadata.isEmpty {
-                    try await Self.addSubtitles(from: options.includeSubtitles ? input : nil, to: temporary,
-                                                range: options.isTrimmed ? timeRange : nil,
-                                                metadata: options.metadata, log: log)
+                    let rewritten = try await Self.addSubtitles(from: options.includeSubtitles ? input : nil,
+                                                                to: temporary,
+                                                                range: options.isTrimmed ? timeRange : nil,
+                                                                metadata: options.metadata, log: log)
+                    if rewritten && fileType == .mov {
+                        do {
+                            try await Self.rewriteTags(temporary, items: options.metadata.items(for: .mov))
+                        } catch {
+                            log("Couldn't write the tags after adding subtitles: \(error.localizedDescription)")
+                        }
+                    }
                 }
             } catch is CancellationError {
                 throw CancellationError()
@@ -550,20 +565,22 @@ public final class Converter {
     /// as switchable tracks. Without FFmpeg, .srt/.vtt files are copied next to the output instead.
     /// Also re-applies `metadata`, because FFmpeg rewrites the file. `range` shifts the subtitles
     /// to match a trimmed movie. Without subtitles to add, the file is left as it is.
+    /// Returns true if FFmpeg rewrote the file.
+    @discardableResult
     private static func addSubtitles(from input: URL?, to movie: URL, range: CMTimeRange?,
-                                     metadata: OutputMetadata, log: (String) -> Void) async throws {
-        guard let input else { return }
+                                     metadata: OutputMetadata, log: (String) -> Void) async throws -> Bool {
+        guard let input else { return false }
         let sidecars = sidecarSubtitles(for: input)
         guard FFmpeg.isAvailable else {
             if !sidecars.isEmpty { log("FFmpeg isn't installed, so subtitle files are copied beside the output.") }
-            return
+            return false
         }
         let (inside, skipped) = try await FFmpeg.subtitleTracks(in: input)
         if !skipped.isEmpty {
             log("Left out image subtitles a .mov can't hold: \(skipped.joined(separator: ", "))")
         }
         let all = inside + sidecars
-        guard !all.isEmpty else { return }
+        guard !all.isEmpty else { return false }
         let withSubtitles = movie.deletingLastPathComponent()
             .appendingPathComponent(".\(movie.deletingPathExtension().lastPathComponent).subs")
             .appendingPathExtension(movie.pathExtension)
@@ -574,10 +591,20 @@ public final class Converter {
                                           metadata: metadata.ffmpegPairs)
             _ = try FileManager.default.replaceItemAt(movie, withItemAt: withSubtitles)
             log("Added \(all.count) subtitle track(s).")
+            return true
         } catch {
             try? FileManager.default.removeItem(at: withSubtitles)
             throw error
         }
+    }
+
+    /// Replaces a .mov's tags with `items` (also clearing FFmpeg's "encoder" tag). Only a new
+    /// movie header is written; the picture and sound are not copied.
+    private static func rewriteTags(_ url: URL, items: [AVMetadataItem]) async throws {
+        let movie = AVMutableMovie(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        _ = try await movie.load(.duration)
+        movie.metadata = items
+        try movie.writeHeader(to: url, fileType: .mov, options: .addMovieHeaderToDestination)
     }
 
     /// Copies "Film.en.srt" to "Film (4K HEVC).en.srt" when subtitles couldn't be embedded.
@@ -675,6 +702,35 @@ public final class Converter {
         let bytes = (try? fileManager.attributesOfItem(atPath: output.path)[.size] as? Int64) ?? 0
         return ConversionReport(scalerUsed: .none, sourceSize: .zero, outputSize: .zero, frames: 0,
                                 seconds: Date().timeIntervalSince(started), outputBytes: bytes)
+    }
+
+    /// Reader and writer for PCM sound encoded to AAC with its channels kept (5.1 stays 5.1):
+    /// 256 kbit/s (or the chosen rate) for stereo, 96 kbit/s per channel up to 640 for surround.
+    static func multichannelAAC(for track: AVAssetTrack, format: CMFormatDescription,
+                                stereoBitrate: Int) -> (AVAssetReaderTrackOutput, AVAssetWriterInput)? {
+        guard let description = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee else { return nil }
+        let channels = Int(description.mChannelsPerFrame)
+        guard (1...8).contains(channels) else { return nil }
+        var layoutSize = 0
+        let layout = CMAudioFormatDescriptionGetChannelLayout(format, sizeOut: &layoutSize)
+        let layoutData = layout.map { Data(bytes: $0, count: layoutSize) }
+        if channels > 2 && layoutData == nil { return nil }
+        let rate = min(max(description.mSampleRate, 32_000), 48_000)
+        var readerSettings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: channels,
+        ]
+        var writerSettings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: rate, AVNumberOfChannelsKey: channels,
+            AVEncoderBitRateKey: channels <= 2 ? stereoBitrate : min(channels * 96_000, 640_000),
+            AVEncoderBitRateStrategyKey: AVAudioBitRateStrategy_Constant,
+        ]
+        if let layoutData {
+            readerSettings[AVChannelLayoutKey] = layoutData
+            writerSettings[AVChannelLayoutKey] = layoutData
+        }
+        let out = AVAssetReaderTrackOutput(track: track, outputSettings: readerSettings)
+        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: writerSettings)
+        return (out, input)
     }
 
     /// Moves a compressed or audio sample `offset` earlier, so a trimmed output starts at 0.
