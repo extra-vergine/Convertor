@@ -34,7 +34,7 @@ enum AboutWindow {
 extension AboutWindow {
     /// Exactly in the middle of the screen the user is working on (NSWindow.center() puts a window
     /// a bit above the middle, and only before its SwiftUI content has its final size).
-    static func centerOnScreen(_ window: NSWindow) {
+    @MainActor static func centerOnScreen(_ window: NSWindow) {
         window.contentView?.layoutSubtreeIfNeeded()
         if let size = window.contentViewController?.view.fittingSize, size.width > 0, size.height > 0 {
             window.setContentSize(size)
