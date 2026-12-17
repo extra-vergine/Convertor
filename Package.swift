@@ -12,7 +12,7 @@ let package = Package(
     targets: [
         // The conversion engine. The SwiftUI app (step 2) will reuse this.
         .target(name: "ConverterCore"),
-        // The SwiftUI app. Build and package it with scripts/mac.sh (see CLAUDE.md).
+        // The SwiftUI app. The real app is built from Convertor.xcodeproj (scripts/mac.sh, see CLAUDE.md).
         .executableTarget(name: "VideoApp", dependencies: ["ConverterCore"],
                           resources: [.copy("Resources/About"), .copy("Resources/Fonts"), .copy("Resources/Brand")],
                           // Private macOS library for the hardware activity counters (no admin rights needed).

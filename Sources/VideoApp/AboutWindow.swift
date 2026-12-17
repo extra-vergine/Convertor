@@ -188,16 +188,29 @@ enum SpaceAgeFont {
     }
 }
 
-/// Finds a bundled resource: in Convertor.app it sits in Contents/Resources/VideoApp (copied there
-/// by scripts/make-app.sh); with `swift run` it comes from the SwiftPM resource bundle.
+/// Finds a bundled resource. Built with Convertor.xcodeproj, the files sit directly in Contents/Resources;
+/// an older SwiftPM-assembled app had them in Contents/Resources/VideoApp/<subdirectory>; with `swift run` they
+/// come from the SwiftPM resource bundle.
 enum AppResources {
     static func url(forResource name: String, withExtension ext: String, subdirectory: String? = nil) -> URL? {
-        if let base = Bundle.main.resourceURL?.appendingPathComponent("VideoApp", isDirectory: true) {
-            let dir = subdirectory.map { base.appendingPathComponent($0, isDirectory: true) } ?? base
-            let url = dir.appendingPathComponent(name).appendingPathExtension(ext)
-            if FileManager.default.fileExists(atPath: url.path) { return url }
+        if let resources = Bundle.main.resourceURL {
+            var folders = [resources]
+            let packaged = resources.appendingPathComponent("VideoApp", isDirectory: true)
+            if let subdirectory {
+                folders.insert(resources.appendingPathComponent(subdirectory, isDirectory: true), at: 0)
+                folders.append(packaged.appendingPathComponent(subdirectory, isDirectory: true))
+            }
+            folders.append(packaged)
+            for folder in folders {
+                let url = folder.appendingPathComponent(name).appendingPathExtension(ext)
+                if FileManager.default.fileExists(atPath: url.path) { return url }
+            }
         }
+        #if SWIFT_PACKAGE
         return Bundle.module.url(forResource: name, withExtension: ext, subdirectory: subdirectory)
             ?? Bundle.module.url(forResource: name, withExtension: ext)
+        #else
+        return nil
+        #endif
     }
 }

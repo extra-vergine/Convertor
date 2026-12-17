@@ -1,0 +1,557 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		C0DE0000000000000000001E /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000006; };
+		C0DE0000000000000000001F /* libConverterCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = C0DE0000000000000000000B; };
+		C0DE00000000000000000020 /* libConverterCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = C0DE0000000000000000000B; };
+		C0DE00000000000000000021 /* libConverterCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = C0DE0000000000000000000B; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		C0DE00000000000000000023 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = C0DE00000000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = C0DE0000000000000000000F;
+			remoteInfo = ConverterCore;
+		};
+		C0DE00000000000000000025 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = C0DE00000000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = C0DE0000000000000000000F;
+			remoteInfo = ConverterCore;
+		};
+		C0DE00000000000000000027 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = C0DE00000000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = C0DE0000000000000000000F;
+			remoteInfo = ConverterCore;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		C0DE0000000000000000000B /* libConverterCore.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libConverterCore.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		C0DE0000000000000000000C /* Convertor.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Convertor.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C0DE0000000000000000000D /* hevcconvert */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = hevcconvert; sourceTree = BUILT_PRODUCTS_DIR; };
+		C0DE0000000000000000000E /* ConverterCoreTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ConverterCoreTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C0DE00000000000000000006 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; name = AppIcon.icon; path = Icon/AppIcon.icon; sourceTree = SOURCE_ROOT; };
+		C0DE00000000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		C0DE00000000000000000007 /* Sources/ConverterCore */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Sources/ConverterCore;
+			sourceTree = "<group>";
+		};
+		C0DE00000000000000000008 /* Sources/VideoApp */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Sources/VideoApp;
+			sourceTree = "<group>";
+		};
+		C0DE00000000000000000009 /* Sources/hevcconvert */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Sources/hevcconvert;
+			sourceTree = "<group>";
+		};
+		C0DE0000000000000000000A /* Tests/ConverterCoreTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Tests/ConverterCoreTests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C0DE00000000000000000014 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C0DE00000000000000000016 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0DE0000000000000000001F,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C0DE0000000000000000001A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0DE00000000000000000020,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C0DE0000000000000000001C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0DE00000000000000000021,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		C0DE00000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				C0DE00000000000000000007,
+				C0DE00000000000000000008,
+				C0DE00000000000000000009,
+				C0DE0000000000000000000A,
+				C0DE00000000000000000004,
+				C0DE00000000000000000003,
+			);
+			sourceTree = "<group>";
+		};
+		C0DE00000000000000000004 /* Support */ = {
+			isa = PBXGroup;
+			children = (
+				C0DE00000000000000000005,
+				C0DE00000000000000000006,
+			);
+			name = Support;
+			path = Support;
+			sourceTree = "<group>";
+		};
+		C0DE00000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				C0DE0000000000000000000B,
+				C0DE0000000000000000000C,
+				C0DE0000000000000000000D,
+				C0DE0000000000000000000E,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		C0DE0000000000000000000F /* ConverterCore */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C0DE0000000000000000002B;
+			buildPhases = (
+				C0DE00000000000000000013,
+				C0DE00000000000000000014,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				C0DE00000000000000000007,
+			);
+			name = ConverterCore;
+			productName = ConverterCore;
+			productReference = C0DE0000000000000000000B;
+			productType = "com.apple.product-type.library.static";
+		};
+		C0DE00000000000000000010 /* Convertor */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C0DE0000000000000000002E;
+			buildPhases = (
+				C0DE00000000000000000015,
+				C0DE00000000000000000016,
+				C0DE00000000000000000017,
+				C0DE00000000000000000018,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				C0DE00000000000000000022,
+			);
+			fileSystemSynchronizedGroups = (
+				C0DE00000000000000000008,
+			);
+			name = Convertor;
+			productName = Convertor;
+			productReference = C0DE0000000000000000000C;
+			productType = "com.apple.product-type.application";
+		};
+		C0DE00000000000000000011 /* hevcconvert */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C0DE00000000000000000031;
+			buildPhases = (
+				C0DE00000000000000000019,
+				C0DE0000000000000000001A,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				C0DE00000000000000000024,
+			);
+			fileSystemSynchronizedGroups = (
+				C0DE00000000000000000009,
+			);
+			name = hevcconvert;
+			productName = hevcconvert;
+			productReference = C0DE0000000000000000000D;
+			productType = "com.apple.product-type.tool";
+		};
+		C0DE00000000000000000012 /* ConverterCoreTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C0DE00000000000000000034;
+			buildPhases = (
+				C0DE0000000000000000001B,
+				C0DE0000000000000000001C,
+				C0DE0000000000000000001D,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				C0DE00000000000000000026,
+			);
+			fileSystemSynchronizedGroups = (
+				C0DE0000000000000000000A,
+			);
+			name = ConverterCoreTests;
+			productName = ConverterCoreTests;
+			productReference = C0DE0000000000000000000E;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		C0DE00000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2700;
+				LastUpgradeCheck = 2700;
+			};
+			buildConfigurationList = C0DE00000000000000000028;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = C0DE00000000000000000002;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = C0DE00000000000000000003;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				C0DE00000000000000000010,
+				C0DE0000000000000000000F,
+				C0DE00000000000000000011,
+				C0DE00000000000000000012,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		C0DE00000000000000000017 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0DE0000000000000000001E,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C0DE0000000000000000001D /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		C0DE00000000000000000018 /* Bundle FFmpeg */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Bundle FFmpeg";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# Copies the bundled FFmpeg (built once with scripts/mac.sh ffmpeg) into Contents/MacOS for MKV support.\nFF=\"$HOME/Library/Developer/Convertor/ffmpeg/bin\"\nDEST=\"$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH\"\nif [ -x \"$FF/ffmpeg\" ] && [ -x \"$FF/ffprobe\" ]; then\n  mkdir -p \"$DEST\"\n  cp -f \"$FF/ffmpeg\" \"$FF/ffprobe\" \"$DEST/\"\n  codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$DEST/ffmpeg\" \"$DEST/ffprobe\"\nelse\n  echo \"note: FFmpeg is not built yet, so MKV files can't be read. Run scripts/mac.sh ffmpeg once.\"\nfi\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		C0DE00000000000000000013 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C0DE00000000000000000015 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C0DE00000000000000000019 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C0DE0000000000000000001B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		C0DE00000000000000000022 = {
+			isa = PBXTargetDependency;
+			target = C0DE0000000000000000000F /* ConverterCore */;
+			targetProxy = C0DE00000000000000000023;
+		};
+		C0DE00000000000000000024 = {
+			isa = PBXTargetDependency;
+			target = C0DE0000000000000000000F /* ConverterCore */;
+			targetProxy = C0DE00000000000000000025;
+		};
+		C0DE00000000000000000026 = {
+			isa = PBXTargetDependency;
+			target = C0DE0000000000000000000F /* ConverterCore */;
+			targetProxy = C0DE00000000000000000027;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		C0DE00000000000000000029 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		C0DE0000000000000000002A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			};
+			name = Release;
+		};
+		C0DE0000000000000000002C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		C0DE0000000000000000002D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		C0DE0000000000000000002F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Support/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lIOReport",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.capricornlabs.convertor;
+				PRODUCT_NAME = Convertor;
+			};
+			name = Debug;
+		};
+		C0DE00000000000000000030 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Support/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lIOReport",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.capricornlabs.convertor;
+				PRODUCT_NAME = Convertor;
+			};
+			name = Release;
+		};
+		C0DE00000000000000000032 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		C0DE00000000000000000033 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		C0DE00000000000000000035 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.capricornlabs.convertor.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		C0DE00000000000000000036 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.capricornlabs.convertor.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		C0DE00000000000000000028 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0DE00000000000000000029 /* Debug */,
+				C0DE0000000000000000002A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C0DE0000000000000000002B = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0DE0000000000000000002C /* Debug */,
+				C0DE0000000000000000002D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C0DE0000000000000000002E = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0DE0000000000000000002F /* Debug */,
+				C0DE00000000000000000030 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C0DE00000000000000000031 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0DE00000000000000000032 /* Debug */,
+				C0DE00000000000000000033 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C0DE00000000000000000034 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0DE00000000000000000035 /* Debug */,
+				C0DE00000000000000000036 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = C0DE00000000000000000001 /* Project object */;
+}
