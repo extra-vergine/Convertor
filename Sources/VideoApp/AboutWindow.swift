@@ -113,10 +113,15 @@ struct CompanyMark: View {
                     .foregroundStyle(.primary)
             }
             Text(Company.name.uppercased())
-                .font(SpaceAgeFont.font(size: 13))
+                .font(SpaceAgeFont.font(size: 15))
                 .tracking(SpaceAgeFont.isAvailable ? 1.5 : 3)
-            Text("Designed in Switzerland by René Nessler")
-                .font(.caption)
+            // As on René's Capricorn labs artwork: every line in Space Age.
+            Text("DESIGNED IN SWITZERLAND")
+                .font(SpaceAgeFont.font(size: 8.5))
+                .tracking(SpaceAgeFont.isAvailable ? 0.5 : 1.5)
+            Text("BY RENÉ NESSLER")
+                .font(SpaceAgeFont.font(size: 6.5))
+                .tracking(SpaceAgeFont.isAvailable ? 0.5 : 1.5)
                 .foregroundStyle(.secondary)
             Text(Company.copyright)
                 .font(.caption)
