@@ -14,8 +14,9 @@ and reads the hardware counters for the monitor.
 
 ## Each release
 
-1. Raise the version in `Support/Info.plist`: `CFBundleShortVersionString` (e.g. 0.2) and the build number
-   `CFBundleVersion`.
+1. Raise the version (e.g. 0.2) and the build number: Convertor target ▸ General ▸ Identity in Xcode.
+   (In Xcode these are the Convertor target's Version and Build; `Support/Info.plist` reads them from there:
+   `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `Convertor.xcodeproj`.)
 2. `scripts/mac.sh release` builds the Release app, signs it (Developer ID with the hardened runtime if the
    certificate is there, otherwise ad hoc), notarizes and staples it when the `convertor-notary` profile exists,
    and saves `Convertor-<version>-(<build>)-<commit>.zip` in `Builds/` next to the repo.

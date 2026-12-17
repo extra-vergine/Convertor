@@ -3,7 +3,7 @@
 # (outside the repo and iCloud). Run it via scripts/mac.sh ffmpeg.
 # Downloads only the FFmpeg source (~11 MB). No Homebrew, no external libraries, LGPL only.
 # Convertor uses it just to unpack MKV/AVI/TS files and add subtitles; video is still decoded and
-# encoded on the Media Engine. make-app.sh copies the two tools into Convertor.app.
+# encoded on the Media Engine. The Xcode project copies the two tools into Convertor.app.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

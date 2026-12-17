@@ -11,7 +11,8 @@ scripts/mac.sh run       # builds Convertor.app and opens it
 scripts/mac.sh install   # Release build, copied to /Applications
 ```
 
-How builds, tests and releases work is in CLAUDE.md and docs/RELEASE.md.
+Or open `Convertor.xcodeproj` in Xcode (scheme Convertor, My Mac, ⌘R). How builds, tests and releases work is in
+CLAUDE.md and docs/RELEASE.md.
 
 Drop videos on the window (or click Choose…), pick a preset, and the result lands next to the
 original, e.g. `Holiday (4K HEVC).mov`. Files run one after another.
@@ -31,10 +32,11 @@ Requires macOS 26 and Xcode 26 (Swift 6.2).
 `hevcconvert` drives the same engine (`ConverterCore`) from the terminal.
 
 ```sh
-swift build -c release --scratch-path ~/Library/Developer/Xcode/DerivedData/Convertor-mac/spm
-~/Library/Developer/Xcode/DerivedData/Convertor-mac/spm/release/hevcconvert ~/Movies/clip.mp4                      # 4K, Lanczos on the GPU
-~/Library/Developer/Xcode/DerivedData/Convertor-mac/spm/release/hevcconvert ~/Movies/clip.mp4 --scaler ml          # 4K, Apple ML super resolution (slow)
-~/Library/Developer/Xcode/DerivedData/Convertor-mac/spm/release/hevcconvert ~/Movies/clip.mp4 --keep-size          # HEVC only, same size
+xcodebuild -project Convertor.xcodeproj -scheme hevcconvert -configuration Release \
+  -derivedDataPath ~/Library/Developer/Xcode/DerivedData/Convertor-mac build
+~/Library/Developer/Xcode/DerivedData/Convertor-mac/Build/Products/Release/hevcconvert ~/Movies/clip.mp4                      # 4K, Lanczos on the GPU
+~/Library/Developer/Xcode/DerivedData/Convertor-mac/Build/Products/Release/hevcconvert ~/Movies/clip.mp4 --scaler ml          # 4K, Apple ML super resolution (slow)
+~/Library/Developer/Xcode/DerivedData/Convertor-mac/Build/Products/Release/hevcconvert ~/Movies/clip.mp4 --keep-size          # HEVC only, same size
 scripts/compare.sh ~/Movies/clip.mp4 20                           # first 20 s with each scaler
 ```
 
