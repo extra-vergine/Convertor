@@ -172,12 +172,28 @@ public final class Converter {
         if needsRemux {
             // MKV and friends: FFmpeg copies the streams into a temporary MOV next to the output.
             guard FFmpeg.isAvailable else { throw ConverterError.ffmpegMissing(ext) }
-            try Self.checkSpace(in: folder, needed: inputBytes + 1_000_000_000)
-            let temporary = folder.appendingPathComponent(".\(output.deletingPathExtension().lastPathComponent).remux.mov")
+            // The temporary copy goes on the Mac's internal SSD when it has room, so the external
+            // drive only reads; otherwise next to the output.
+            let name = ".\(output.deletingPathExtension().lastPathComponent).remux.mov"
+            let internal = fileManager.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("Convertor/Remux", isDirectory: true)
+            try? fileManager.createDirectory(at: internal, withIntermediateDirectories: true)
+            let needed = inputBytes + 1_000_000_000
+            let temporary: URL
+            if (try? Self.checkSpace(in: internal, needed: needed + 10_000_000_000)) != nil {
+                temporary = internal.appendingPathComponent(name)
+            } else {
+                try Self.checkSpace(in: folder, needed: needed)
+                temporary = folder.appendingPathComponent(name)
+            }
             try? fileManager.removeItem(at: temporary)
             remuxed = temporary
-            log("Unpacking .\(ext) with FFmpeg…")
+            log("Unpacking .\(ext) with FFmpeg into \(temporary.deletingLastPathComponent().path)…")
+            let unpackStarted = Date()
             try await FFmpeg.remux(input, to: temporary)
+            let unpackSeconds = Date().timeIntervalSince(unpackStarted)
+            log(String(format: "Unpacked in %.1f s (%.0f MB/s)", unpackSeconds,
+                       Double(inputBytes) / 1_000_000 / max(unpackSeconds, 0.001)))
             asset = AVURLAsset(url: temporary)
             guard try await asset.load(.isReadable) else {
                 throw ConverterError.skipped("macOS can't read the video in this file")
@@ -392,6 +408,7 @@ public final class Converter {
         }
 
         // MARK: Run
+        let encodeStarted = Date()
         guard reader.startReading() else { throw ConverterError.reader(reader.error) }
         guard writer.startWriting() else { throw ConverterError.writer(writer.error) }
         // The output always starts at 0, also when the start was trimmed off.
@@ -458,7 +475,14 @@ public final class Converter {
             if reader.status == .failed { throw ConverterError.reader(reader.error) }
             await writer.finishWriting()
             if writer.status != .completed { throw ConverterError.writer(writer.error) }
+            log(String(format: "Encoded %d frames in %.1f s (%.0f fps)", frames, Date().timeIntervalSince(encodeStarted),
+                       Double(frames) / max(Date().timeIntervalSince(encodeStarted), 0.001)))
             try await Self.verify(temporary, expectedDuration: timeRange.duration.seconds, frames: frames)
+            let subtitleStarted = Date()
+            defer {
+                let seconds = Date().timeIntervalSince(subtitleStarted)
+                if seconds > 1 { log(String(format: "Subtitle pass took %.1f s", seconds)) }
+            }
             var subtitlesEmbedded = FFmpeg.isAvailable || !options.includeSubtitles
             do {
                 if options.includeSubtitles || !options.metadata.isEmpty {

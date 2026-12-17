@@ -1,3 +1,4 @@
+import AppKit
 import ConverterCore
 import SwiftUI
 
@@ -34,12 +35,45 @@ extension ScalerKind {
     }
 }
 
+/// Light, Dark, or follow System Settings.
+enum Appearance: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: Self { self }
+    static let key = "appearance"
+
+    var title: String {
+        switch self {
+        case .system: "System"
+        case .light: "Light"
+        case .dark: "Dark"
+        }
+    }
+
+    @MainActor static func apply(_ appearance: Appearance? = nil) {
+        let choice = appearance ?? Appearance(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .system
+        NSApp.appearance = switch choice {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
 struct SettingsView: View {
     @AppStorage(EngineSettings.encoderKey) private var encoder: EncoderKind = .mediaEngine
     @AppStorage(EngineSettings.scalerKey) private var scaler: ScalerKind = .hardware
+    @AppStorage(Appearance.key) private var appearance: Appearance = .system
 
     var body: some View {
         Form {
+            Section {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(Appearance.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: appearance) { _, new in Appearance.apply(new) }
+            }
+
             Section {
                 Picker("Encode with", selection: $encoder) {
                     Text("Media Engine").tag(EncoderKind.mediaEngine)

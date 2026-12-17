@@ -112,7 +112,10 @@ struct ContentView: View {
         .sheet(item: $previewJob) { job in
             PreviewView(job: job).environment(queue)
         }
-        .onAppear { monitor.start() }
+        .onAppear {
+            Appearance.apply()
+            monitor.start()
+        }
         .fileImporter(isPresented: $isImporting, allowedContentTypes: [.movie, .folder], allowsMultipleSelection: true) {
             if case .success(let urls) = $0 { queue.add(urls) }
         }

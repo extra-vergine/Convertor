@@ -203,9 +203,11 @@ final class ConversionQueue {
     var skippedCount: Int { jobs.lazy.filter { if case .skipped = $0.state { true } else { false } }.count }
 
     init() {
-        // Preview copies of MKV files left over from a crash.
-        try? FileManager.default.removeItem(at: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Convertor/Preview"))
+        // Preview and unpacked copies of MKV files left over from a crash.
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        for folder in ["Convertor/Preview", "Convertor/Remux"] {
+            try? FileManager.default.removeItem(at: caches.appendingPathComponent(folder))
+        }
         load()
         // A reconnected drive resumes a queue that was waiting for it.
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -375,6 +377,7 @@ final class ConversionQueue {
         do {
             let report = try await Converter().convert(
                 input: job.input, output: job.output, options: job.options,
+                log: { Log.write("  " + $0) },
                 progress: { p in Task { @MainActor in job.progress = p.fraction; job.live = p; self.updateDockBadge() } })
             job.progress = 1
             job.state = .done
