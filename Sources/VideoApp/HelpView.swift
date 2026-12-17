@@ -15,7 +15,7 @@ struct HelpCommands: Commands {
     }
 }
 
-/// A short guide to Convertor, with Capricorn labs at the bottom.
+/// A short guide to Convertor, with Capricorn Labs at the bottom.
 struct HelpView: View {
     var body: some View {
         ScrollView {
@@ -56,7 +56,16 @@ struct HelpView: View {
                 """)
 
                 Divider().padding(.top, 4)
-                CompanyMark().frame(maxWidth: .infinity)
+                VStack(spacing: 10) {
+                    CompanyLockup(markHeight: 64)
+                    Text("Convertor " + AppVersion.text)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 8)
+                    Text(Company.copyright)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
             }
             .padding(24)
         }

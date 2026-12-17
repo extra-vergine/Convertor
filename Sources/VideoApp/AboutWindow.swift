@@ -113,8 +113,13 @@ private struct AboutView: View {
                 Text(version)
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                CompanyMark()
-                    .padding(.top, 14)
+                CompanyLockup(markHeight: 40)
+                    .padding(.top, 18)
+                Text(Company.copyright)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 12)
                     .padding(.bottom, 20)
             }
             .frame(maxWidth: .infinity)
@@ -122,51 +127,6 @@ private struct AboutView: View {
         .frame(width: width)
         .ignoresSafeArea()
     }
-}
-
-/// René's company: the Capricorn goat, the name in Space Age, "Designed in Switzerland".
-/// Used in the About box and in Help.
-struct CompanyMark: View {
-    var body: some View {
-        VStack(spacing: 5) {
-            if let logo = Company.logo {
-                Image(nsImage: logo)
-                    .renderingMode(.template)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fit)
-                    .frame(height: 40)
-                    .foregroundStyle(.primary)
-            }
-            Text(Company.name.uppercased())
-                .font(SpaceAgeFont.font(size: 15))
-                .tracking(SpaceAgeFont.isAvailable ? 1.5 : 3)
-            // As on René's Capricorn labs artwork: every line in Space Age.
-            Text("DESIGNED IN SWITZERLAND")
-                .font(SpaceAgeFont.font(size: 8.5))
-                .tracking(SpaceAgeFont.isAvailable ? 0.5 : 1.5)
-            Text("BY RENÉ NESSLER")
-                .font(SpaceAgeFont.font(size: 7.5))
-                .tracking(SpaceAgeFont.isAvailable ? 0.5 : 1.5)
-                .foregroundStyle(.primary.opacity(0.75))
-            Text(Company.copyright)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-}
-
-enum Company {
-    static let name = "Capricorn labs"
-    /// The short form; Info.plist's NSHumanReadableCopyright (Get Info) adds "Designed in Switzerland …".
-    static let copyright = "© 2026 Capricorn labs"
-    /// Resources/Brand/CapricornLogo.png (from René's Capricorn.svg), drawn in the text colour.
-    static let logo: NSImage? = {
-        guard let url = AppResources.url(forResource: "CapricornLogo", withExtension: "png", subdirectory: "Brand"),
-              let image = NSImage(contentsOf: url) else { return nil }
-        image.isTemplate = true
-        return image
-    }()
 }
 
 /// The About artwork (the same picture as Vector's and Inspector's), at Resources/About/AboutArtwork.jpg
