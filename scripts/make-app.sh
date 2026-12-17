@@ -22,6 +22,24 @@ for b in "$bin"/Convertor_*.bundle; do
   (cd "$src" && find . -mindepth 1 -maxdepth 1 ! -name Info.plist ! -name Contents -exec cp -R {} "$OLDPWD/$app/Contents/Resources/$target/" \;)
 done
 cp Support/Info.plist "$app/Contents/Info.plist"
+# The icon (drawn by Icon/make-icon.py, in the style of Vector and Inspector): an .icns for every
+# macOS, plus the current style (system shape and light) from Icon/AppIcon.icon where Xcode can.
+iconset="build/AppIcon.iconset"
+rm -rf "$iconset"; mkdir -p "$iconset"
+for s in 16 32 128 256 512; do
+  sips -z $s $s Support/AppIcon.png --out "$iconset/icon_${s}x${s}.png" >/dev/null
+  sips -z $((s * 2)) $((s * 2)) Support/AppIcon.png --out "$iconset/icon_${s}x${s}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
+if xcrun actool Icon/AppIcon.icon --compile "$app/Contents/Resources" --platform macosx \
+     --minimum-deployment-target 26.0 --app-icon AppIcon \
+     --output-partial-info-plist build/icon-info.plist >/dev/null 2>&1 \
+   && [ -f "$app/Contents/Resources/Assets.car" ]; then
+  /usr/libexec/PlistBuddy -c "Add :CFBundleIconName string AppIcon" "$app/Contents/Info.plist"
+  echo "Icon: current macOS style"
+else
+  echo "Icon: .icns only (this Xcode can't compile Icon/AppIcon.icon)"
+fi
 # FFmpeg (for MKV and friends), if built with scripts/build-ffmpeg.sh.
 if [[ -x Vendor/ffmpeg/bin/ffmpeg && -x Vendor/ffmpeg/bin/ffprobe ]]; then
   cp Vendor/ffmpeg/bin/ffmpeg Vendor/ffmpeg/bin/ffprobe "$app/Contents/MacOS/"
