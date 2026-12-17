@@ -172,13 +172,23 @@ final class ConversionQueue {
         guard left > 0 else { return nil }
         var text = "File \(active.count - waitingCount) of \(active.count)"
         if runningJob == nil { text = "\(left) file\(left == 1 ? "" : "s") waiting" }
-        if !batchTimes.isEmpty {
-            let average = batchTimes.reduce(0, +) / Double(batchTimes.count)
-            let current = runningJob?.live?.secondsLeft ?? (runningJob == nil ? 0 : average)
-            let seconds = current + Double(waitingCount) * average
-            text += " · about \(Self.roughDuration(seconds)) left"
-        }
+        if let seconds = secondsLeft { text += " · about \(Self.roughDuration(seconds)) left" }
         return text
+    }
+
+    /// Estimate for the whole queue, once one file of this batch has finished.
+    var secondsLeft: Double? {
+        guard !batchTimes.isEmpty else { return nil }
+        let average = batchTimes.reduce(0, +) / Double(batchTimes.count)
+        let current = runningJob?.live?.secondsLeft ?? (runningJob == nil ? 0 : average)
+        return current + Double(waitingCount) * average
+    }
+
+    /// Dock-sized: "45m", "9h", "2d".
+    static func compactDuration(_ seconds: Double) -> String {
+        if seconds < 3600 { return "\(max(Int((seconds / 60).rounded()), 1))m" }
+        if seconds < 86_400 * 2 { return "\(Int((seconds / 3600).rounded()))h" }
+        return "\(Int((seconds / 86_400).rounded()))d"
     }
 
     static func roughDuration(_ seconds: Double) -> String {
@@ -268,9 +278,12 @@ final class ConversionQueue {
         Log.write("Queue finished. \(body)")
     }
 
-    private func updateDockBadge() {
+    /// Files left, plus the time left once there is an estimate: "12 · 9h".
+    func updateDockBadge() {
         let left = jobs.lazy.filter { $0.state == .waiting || $0.state == .running }.count
-        NSApp?.dockTile.badgeLabel = left > 0 ? "\(left)" : nil
+        var label = left > 0 ? "\(left)" : nil
+        if left > 0, let seconds = secondsLeft { label! += " · " + Self.compactDuration(seconds) }
+        if NSApp?.dockTile.badgeLabel != label { NSApp?.dockTile.badgeLabel = label }
     }
 
     func resume() {
@@ -362,7 +375,7 @@ final class ConversionQueue {
         do {
             let report = try await Converter().convert(
                 input: job.input, output: job.output, options: job.options,
-                progress: { p in Task { @MainActor in job.progress = p.fraction; job.live = p } })
+                progress: { p in Task { @MainActor in job.progress = p.fraction; job.live = p; self.updateDockBadge() } })
             job.progress = 1
             job.state = .done
             let size = ByteCountFormatter.string(fromByteCount: report.outputBytes, countStyle: .file)
