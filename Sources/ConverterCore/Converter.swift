@@ -711,10 +711,15 @@ public final class Converter {
         guard let description = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee else { return nil }
         let channels = Int(description.mChannelsPerFrame)
         guard (1...8).contains(channels) else { return nil }
-        var layoutSize = 0
-        let layout = CMAudioFormatDescriptionGetChannelLayout(format, sizeOut: &layoutSize)
-        let layoutData = layout.map { Data(bytes: $0, count: layoutSize) }
-        if channels > 2 && layoutData == nil { return nil }
+        // AAC's own layout for this many channels; the reader puts the samples in that order.
+        let tags: [AudioChannelLayoutTag] = [
+            kAudioChannelLayoutTag_Mono, kAudioChannelLayoutTag_Stereo, kAudioChannelLayoutTag_AAC_3_0,
+            kAudioChannelLayoutTag_AAC_Quadraphonic, kAudioChannelLayoutTag_AAC_5_0, kAudioChannelLayoutTag_AAC_5_1,
+            kAudioChannelLayoutTag_AAC_6_1, kAudioChannelLayoutTag_AAC_7_1,
+        ]
+        var aacLayout = AudioChannelLayout()
+        aacLayout.mChannelLayoutTag = tags[channels - 1]
+        let layoutData: Data? = Data(bytes: &aacLayout, count: MemoryLayout<AudioChannelLayout>.size)
         let rate = min(max(description.mSampleRate, 32_000), 48_000)
         var readerSettings: [String: Any] = [
             AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: channels,

@@ -118,7 +118,7 @@ public enum FFmpeg {
             let n = inputs.firstIndex(of: subtitle.file)!
             arguments += ["-map", subtitle.stream.map { "\(n):\($0)" } ?? "\(n):s:0"]
         }
-        arguments += ["-c", "copy", "-c:s", "mov_text"]
+        arguments += ["-c", "copy", "-c:s", "mov_text", "-tag:s", "tx3g"]
         for (i, subtitle) in subtitles.enumerated() {
             if let language = subtitle.language { arguments += ["-metadata:s:s:\(i)", "language=\(language)"] }
         }
@@ -129,7 +129,7 @@ public enum FFmpeg {
             // because FFmpeg stores QuickTime tags in a form Finder and Spotlight don't read.
         } else {
             for (key, value) in metadata { arguments += ["-metadata", "\(key)=\(value)"] }
-            arguments += ["-metadata", "encoder="]
+            arguments += ["-fflags", "+bitexact"]
         }
         arguments += ["-f", format, output.path]
         _ = try await run(ffmpeg, arguments)

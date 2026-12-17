@@ -168,6 +168,7 @@ struct ContentView: View {
 
 struct JobRow: View {
     let job: Job
+    @Environment(ConversionQueue.self) private var queue
     var openPreview: () -> Void = {}
 
     var body: some View {
@@ -199,7 +200,7 @@ struct JobRow: View {
                 .help("Preview, trim, file name and tags")
             switch job.state {
             case .waiting, .running:
-                Button { job.cancel() } label: { Image(systemName: "xmark.circle.fill") }
+                Button { queue.cancel(job) } label: { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.borderless)
                     .help("Cancel")
             case .done:

@@ -132,9 +132,8 @@ struct CompanyMark: View {
 
 enum Company {
     static let name = "Capricorn labs"
-    static var copyright: String {
-        Bundle.main.infoDictionary?["NSHumanReadableCopyright"] as? String ?? "© 2026 Capricorn labs"
-    }
+    /// The short form; Info.plist's NSHumanReadableCopyright (Get Info) adds "Designed in Switzerland …".
+    static let copyright = "© 2026 Capricorn labs"
     /// Resources/Brand/CapricornLogo.png (from René's Capricorn.svg), drawn in the text colour.
     static let logo: NSImage? = {
         guard let url = AppResources.url(forResource: "CapricornLogo", withExtension: "png", subdirectory: "Brand"),

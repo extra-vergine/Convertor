@@ -325,6 +325,18 @@ final class ConversionQueue {
         runNext()
     }
 
+    /// Cancels a file, and the copy being unpacked ahead for it, if any.
+    func cancel(_ job: Job) {
+        job.cancel()
+        if let current = ahead, current.id == job.id {
+            ahead = nil
+            current.task.cancel()
+            let url = current.url
+            Task { _ = await current.task.value; try? FileManager.default.removeItem(at: url) }
+        }
+        save()
+    }
+
     func hold(_ job: Job, _ held: Bool) {
         job.isHeld = held
         if !held { runNext() }
