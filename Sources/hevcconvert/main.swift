@@ -18,6 +18,8 @@ Usage: hevcconvert <input> [options]
   --vbr <kbit/s>          Variable bit rate with this average instead of constant quality
   --cbr <kbit/s>          Constant bit rate instead of constant quality
   --seconds <n>           Only convert the first n seconds (for quick tests)
+  --from <s> / --to <s>   Trim: keep only this part (seconds)
+  --title <text>          Title tag (also --artist, --year, --genre, --comment, --description)
 """
 
 func fail(_ message: String) -> Never {
@@ -62,6 +64,15 @@ while !arguments.isEmpty {
     case "--quality":
         guard let q = Double(value()), (0...1).contains(q) else { fail("Quality must be 0.0-1.0") }
         options.quality = q
+    case "--from", "--to":
+        guard let t = Double(value()), t >= 0 else { fail("\(argument) takes seconds") }
+        if argument == "--from" { options.trimStart = t } else { options.trimEnd = t }
+    case "--title": options.metadata.title = value()
+    case "--artist": options.metadata.artist = value()
+    case "--year": options.metadata.year = value()
+    case "--genre": options.metadata.genre = value()
+    case "--comment": options.metadata.comment = value()
+    case "--description": options.metadata.description = value()
     case "--seconds":
         guard let s = Double(value()), s > 0 else { fail("Seconds must be a positive number") }
         options.maxSeconds = s

@@ -83,12 +83,18 @@ public enum FFmpeg {
     }
 
     /// Copies `movie` with the subtitles added as soft tracks (everything else stream-copied).
-    static func addSubtitles(_ subtitles: [Subtitle], to movie: URL, output: URL) async throws {
+    /// `range` (start, length in seconds) cuts the subtitles to match a trimmed movie.
+    static func addSubtitles(_ subtitles: [Subtitle], to movie: URL, output: URL,
+                             range: (start: Double, length: Double)? = nil,
+                             metadata: [(String, String)] = []) async throws {
         guard let ffmpeg = tool("ffmpeg") else { throw ConverterError.ffmpegMissing("srt") }
         var inputs: [URL] = [movie]
         var arguments = ["-nostdin", "-hide_banner", "-v", "error", "-y", "-i", movie.path]
         for subtitle in subtitles where !inputs.contains(subtitle.file) {
             inputs.append(subtitle.file)
+            if let range {
+                arguments += ["-ss", String(format: "%.3f", range.start), "-t", String(format: "%.3f", range.length)]
+            }
             arguments += ["-i", subtitle.file.path]
         }
         arguments += ["-map", "0"]
@@ -101,10 +107,20 @@ public enum FFmpeg {
             if let language = subtitle.language { arguments += ["-metadata:s:s:\(i)", "language=\(language)"] }
         }
         let format = output.pathExtension.lowercased() == "mp4" ? "mp4" : "mov"
-        arguments += ["-map_metadata", "0", "-f", format, output.path]
+        arguments += ["-map_metadata", "0"]
+        for (key, value) in metadata { arguments += ["-metadata", "\(key)=\(value)"] }
+        arguments += ["-f", format, output.path]
         _ = try await run(ffmpeg, arguments)
         try Task.checkCancellation()
     }
+
+    /// A temporary MOV of a file macOS can't open (MKV …) for the preview player.
+    public static func makePreview(of input: URL, at output: URL) async throws {
+        try await remux(input, to: output)
+    }
+
+    /// True if the preview needs `makePreview` first.
+    public static func needsPreviewCopy(_ url: URL) -> Bool { containers.contains(url.pathExtension.lowercased()) }
 
     static func remux(_ input: URL, to output: URL) async throws {
         guard let ffmpeg = tool("ffmpeg"), let ffprobe = tool("ffprobe") else {

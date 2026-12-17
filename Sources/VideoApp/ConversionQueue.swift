@@ -2,6 +2,7 @@ import AppKit
 import ConverterCore
 import Foundation
 import Observation
+import UserNotifications
 
 enum Preset: String, CaseIterable, Identifiable, Codable {
     case uhd = "4k"
@@ -95,18 +96,35 @@ final class Job: Identifiable {
     var live: ConversionProgress?
     var summary = ""
     var task: Task<Void, Never>?
+    /// Set in the Preview window.
+    var edits = JobEdits()
+    /// Not started while its Preview window is open.
+    var isHeld = false
+    /// Cancelled only so it can start over with new edits.
+    var restartAfterCancel = false
 
-    /// Always the same name, so a re-run finds an earlier result and skips the file.
-    var output: URL {
-        let folder = custom?.outputFolder.map { URL(fileURLWithPath: $0, isDirectory: true) }
-            ?? input.deletingLastPathComponent()
-        let suffix = custom?.fileSuffix ?? preset.fileSuffix
-        return folder
-            .appendingPathComponent("\(input.deletingPathExtension().lastPathComponent) (\(suffix))")
-            .appendingPathExtension(preset == .audio ? "m4a" : custom?.container.rawValue ?? "mov")
+    var outputFolder: URL {
+        custom?.outputFolder.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? input.deletingLastPathComponent()
     }
 
-    var options: ConversionOptions { preset.options(settings: settings, custom: custom) }
+    var outputExtension: String { preset == .audio ? "m4a" : custom?.container.rawValue ?? "mov" }
+
+    /// "Film (4K HEVC)": always the same, so a re-run finds an earlier result and skips the file.
+    var defaultOutputName: String {
+        "\(input.deletingPathExtension().lastPathComponent) (\(custom?.fileSuffix ?? preset.fileSuffix))"
+    }
+
+    var output: URL {
+        outputFolder.appendingPathComponent(edits.cleanName ?? defaultOutputName).appendingPathExtension(outputExtension)
+    }
+
+    var options: ConversionOptions {
+        var options = preset.options(settings: settings, custom: custom)
+        options.trimStart = edits.trimStart
+        options.trimEnd = edits.trimEnd
+        options.metadata = edits.metadata
+        return options
+    }
 
     var isFinished: Bool { state != .waiting && state != .running }
 
@@ -132,7 +150,7 @@ final class ConversionQueue {
         "mov", "mp4", "m4v", "mkv", "avi", "mts", "m2ts", "ts", "mpg", "mpeg", "wmv", "webm", "3gp", "flv", "vob",
     ]
 
-    var jobs: [Job] = []
+    var jobs: [Job] = [] { didSet { updateDockBadge() } }
     var preset: Preset = Preset(rawValue: UserDefaults.standard.string(forKey: "preset") ?? "") ?? .uhd {
         didSet { UserDefaults.standard.set(preset.rawValue, forKey: "preset") }
     }
@@ -143,12 +161,41 @@ final class ConversionQueue {
     private var activity: NSObjectProtocol?
 
     var runningJob: Job? { jobs.first { $0.state == .running } }
+    /// Seconds each finished file took in this batch, for the overall estimate.
+    private var batchTimes: [Double] = []
+    private var batchStarted = false
+
+    /// "File 12 of 240 · about 9 h left" while a batch runs.
+    var overview: String? {
+        let active = jobs.filter { $0.state != .cancelled }
+        let left = waitingCount + (runningJob == nil ? 0 : 1)
+        guard left > 0 else { return nil }
+        var text = "File \(active.count - waitingCount) of \(active.count)"
+        if runningJob == nil { text = "\(left) file\(left == 1 ? "" : "s") waiting" }
+        if !batchTimes.isEmpty {
+            let average = batchTimes.reduce(0, +) / Double(batchTimes.count)
+            let current = runningJob?.live?.secondsLeft ?? (runningJob == nil ? 0 : average)
+            let seconds = current + Double(waitingCount) * average
+            text += " · about \(Self.roughDuration(seconds)) left"
+        }
+        return text
+    }
+
+    static func roughDuration(_ seconds: Double) -> String {
+        if seconds < 90 { return "1 min" }
+        if seconds < 3600 { return "\(Int((seconds / 60).rounded())) min" }
+        let hours = seconds / 3600
+        return hours < 10 ? String(format: "%.1f h", hours) : "\(Int(hours.rounded())) h"
+    }
     var waitingCount: Int { jobs.lazy.filter { $0.state == .waiting }.count }
     var doneCount: Int { jobs.lazy.filter { $0.state == .done }.count }
     var failedCount: Int { jobs.lazy.filter { if case .failed = $0.state { true } else { false } }.count }
     var skippedCount: Int { jobs.lazy.filter { if case .skipped = $0.state { true } else { false } }.count }
 
     init() {
+        // Preview copies of MKV files left over from a crash.
+        try? FileManager.default.removeItem(at: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Convertor/Preview"))
         load()
         // A reconnected drive resumes a queue that was waiting for it.
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -208,6 +255,22 @@ final class ConversionQueue {
     func pause(_ reason: String = ConversionQueue.userPause) {
         pauseReason = reason
         save()
+        if reason != Self.userPause { Notifier.post(title: "Convertor paused", body: reason) }
+    }
+
+    private func batchFinished() {
+        batchStarted = false
+        let done = jobs.filter { $0.state == .done }.count
+        let failed = failedCount
+        var body = "\(done) file\(done == 1 ? "" : "s") converted."
+        if failed > 0 { body += " \(failed) failed." }
+        Notifier.post(title: "Convertor is finished", body: body)
+        Log.write("Queue finished. \(body)")
+    }
+
+    private func updateDockBadge() {
+        let left = jobs.lazy.filter { $0.state == .waiting || $0.state == .running }.count
+        NSApp?.dockTile.badgeLabel = left > 0 ? "\(left)" : nil
     }
 
     func resume() {
@@ -229,12 +292,44 @@ final class ConversionQueue {
         save()
     }
 
+    /// Applies edits from the Preview window. A running file starts over; a finished one is queued again.
+    func apply(_ edits: JobEdits, to job: Job) {
+        job.edits = edits
+        switch job.state {
+        case .running:
+            job.restartAfterCancel = true
+            job.task?.cancel()
+        case .waiting:
+            break
+        default:
+            job.state = .waiting
+            job.progress = 0
+            job.summary = ""
+        }
+        save()
+        runNext()
+    }
+
+    func hold(_ job: Job, _ held: Bool) {
+        job.isHeld = held
+        if !held { runNext() }
+    }
+
     // MARK: Running
 
     private func runNext() {
-        guard !isRunning, pauseReason == nil, let job = jobs.first(where: { $0.state == .waiting }) else {
-            if !isRunning { endActivity() }
+        guard !isRunning, pauseReason == nil,
+              let job = jobs.first(where: { $0.state == .waiting && !$0.isHeld }) else {
+            if !isRunning {
+                endActivity()
+                if pauseReason == nil && waitingCount == 0 && batchStarted { batchFinished() }
+            }
             return
+        }
+        if !batchStarted {
+            batchStarted = true
+            batchTimes = []
+            Notifier.requestPermission()
         }
         isRunning = true
         beginActivity()
@@ -244,11 +339,18 @@ final class ConversionQueue {
         Log.write("Start: \(job.input.path) → \(job.custom?.summary ?? job.preset.title), \(job.settings.shortDescription(upscaled: job.preset != .sameSize))")
 
         job.task = Task {
+            let started = Date()
             if FileManager.default.fileExists(atPath: job.output.path) {
                 job.state = .skipped("Already converted")
                 Log.write("Skipped (already converted): \(job.input.path)")
             } else {
                 await convert(job)
+                if job.state == .done { batchTimes.append(Date().timeIntervalSince(started)) }
+            }
+            if job.restartAfterCancel {
+                job.restartAfterCancel = false
+                if job.state == .cancelled { job.state = .waiting; job.progress = 0; job.live = nil }
+                Log.write("Restarting with new settings: \(job.input.path)")
             }
             isRunning = false
             save()
@@ -327,6 +429,7 @@ final class ConversionQueue {
             var message: String?
             var summary: String?
             var custom: CustomSettings?
+            var edits: JobEdits?
         }
         var entries: [Entry]
         var pauseReason: String?
@@ -340,6 +443,7 @@ final class ConversionQueue {
     }
 
     private func save() {
+        updateDockBadge()
         let entries = jobs.map { job -> Saved.Entry in
             let (state, message): (String, String?) = switch job.state {
             case .waiting, .running: ("waiting", nil) // a running job starts over after a restart
@@ -351,7 +455,7 @@ final class ConversionQueue {
             return Saved.Entry(id: job.id, input: job.input.path, preset: job.preset,
                                encoder: job.settings.encoder.rawValue, scaler: job.settings.scaler.rawValue,
                                state: state, message: message, summary: job.summary.isEmpty ? nil : job.summary,
-                               custom: job.custom)
+                               custom: job.custom, edits: job.edits.isEmpty ? nil : job.edits)
         }
         // A pause the user chose stays; a drive or space pause is re-checked on the next launch.
         let saved = Saved(entries: entries, pauseReason: pauseReason == Self.userPause ? pauseReason : nil)
@@ -378,10 +482,47 @@ final class ConversionQueue {
             default: job.state = .waiting
             }
             job.summary = entry.summary ?? ""
+            job.edits = entry.edits ?? JobEdits()
             return job
         }
         pauseReason = saved.pauseReason
         if !jobs.isEmpty { Log.write("Restored a queue of \(jobs.count) file(s), \(waitingCount) waiting.") }
+    }
+}
+
+/// What the Preview window changes for one file.
+struct JobEdits: Codable, Equatable {
+    var trimStart: Double?
+    var trimEnd: Double?
+    /// Output file name without extension; nil = the automatic "Film (4K HEVC)".
+    var name: String?
+    var metadata = OutputMetadata()
+
+    var isEmpty: Bool { self == JobEdits() }
+
+    /// The name with characters macOS doesn't allow in file names replaced, or nil if blank.
+    var cleanName: String? {
+        guard let name else { return nil }
+        let cleaned = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty, !cleaned.hasPrefix(".") else { return nil }
+        return cleaned
+    }
+}
+
+/// Banners for "finished" and "paused" (the first batch asks for permission).
+enum Notifier {
+    static func requestPermission() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    static func post(title: String, body: String) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 }
 

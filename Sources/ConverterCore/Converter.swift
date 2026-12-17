@@ -30,6 +30,52 @@ public enum AudioMode: String, CaseIterable, Codable, Sendable {
     case none
 }
 
+/// Tags written into the output file. Empty fields are left out.
+public struct OutputMetadata: Codable, Equatable, Sendable {
+    public var title = ""
+    public var artist = ""
+    public var year = ""
+    public var genre = ""
+    public var comment = ""
+    public var description = ""
+
+    public init() {}
+
+    public var isEmpty: Bool {
+        [title, artist, year, genre, comment, description].allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
+    /// FFmpeg's names for the fields, for the subtitle step (which rewrites the file).
+    var ffmpegPairs: [(String, String)] {
+        [("title", title), ("artist", artist), ("date", year), ("genre", genre), ("comment", comment),
+         ("description", description)]
+            .map { ($0.0, $0.1.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            .filter { !$0.1.isEmpty }
+    }
+
+    /// Items for AVAssetWriter: QuickTime keys for .mov, iTunes keys for .mp4/.m4a.
+    func items(for fileType: AVFileType) -> [AVMetadataItem] {
+        let quickTime = fileType == .mov
+        let fields: [(AVMetadataIdentifier, String)] = [
+            (quickTime ? .quickTimeMetadataTitle : .iTunesMetadataSongName, title),
+            (quickTime ? .quickTimeMetadataArtist : .iTunesMetadataArtist, artist),
+            (quickTime ? .quickTimeMetadataYear : .iTunesMetadataReleaseDate, year),
+            (quickTime ? .quickTimeMetadataGenre : .iTunesMetadataUserGenre, genre),
+            (quickTime ? .quickTimeMetadataComment : .iTunesMetadataUserComment, comment),
+            (quickTime ? .quickTimeMetadataDescription : .iTunesMetadataDescription, description),
+        ]
+        return fields.compactMap { identifier, value in
+            let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty else { return nil }
+            let item = AVMutableMetadataItem()
+            item.identifier = identifier
+            item.value = value as NSString
+            item.extendedLanguageTag = "und"
+            return item
+        }
+    }
+}
+
 public struct ConversionProgress: Sendable {
     public var fraction: Double
     public var frames: Int
@@ -67,6 +113,24 @@ public struct ConversionOptions: Sendable {
     public var deinterlace: DeinterlaceMode = .auto
     /// Apple's temporal noise filter strength, 0...1; nil = off.
     public var denoise: Double?
+    /// Keep only this part of the source (seconds from the start). nil = from the beginning / to the end.
+    public var trimStart: Double?
+    public var trimEnd: Double?
+    /// Title, artist etc. written into the output.
+    public var metadata = OutputMetadata()
+
+    public var isTrimmed: Bool { (trimStart ?? 0) > 0 || trimEnd != nil }
+
+    /// The part of a source of length `duration` to convert: trim first, then `maxSeconds`.
+    func timeRange(for duration: CMTime) -> CMTimeRange {
+        let total = duration.seconds
+        let start = min(max(trimStart ?? 0, 0), max(total - 0.1, 0))
+        var end = min(trimEnd ?? total, total)
+        if end <= start { end = total }
+        if let maxSeconds { end = min(end, start + maxSeconds) }
+        return CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
+                           end: CMTime(seconds: end, preferredTimescale: 600))
+    }
 
     public init() {}
 }
@@ -156,9 +220,9 @@ public final class Converter {
         let (naturalSize, transform, frameRate) = try await videoTrack.load(.naturalSize, .preferredTransform,
                                                                             .nominalFrameRate)
         let duration = try await asset.load(.duration)
-        var timeRange = CMTimeRange(start: .zero, duration: duration)
-        if let maxSeconds = options.maxSeconds {
-            timeRange.duration = CMTimeMinimum(duration, CMTime(seconds: maxSeconds, preferredTimescale: 600))
+        let timeRange = options.timeRange(for: duration)
+        if options.isTrimmed {
+            log(String(format: "Trimming: %.2fs to %.2fs", timeRange.start.seconds, timeRange.end.seconds))
         }
 
         // MARK: Scaler
@@ -254,6 +318,7 @@ public final class Converter {
             .appendingPathExtension(output.pathExtension.isEmpty ? "mov" : output.pathExtension)
         try? fileManager.removeItem(at: temporary) // leftover from a crash
         let writer = try AVAssetWriter(outputURL: temporary, fileType: fileType)
+        writer.metadata = options.metadata.items(for: fileType)
         var compression: [String: Any] = [
             AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main_AutoLevel as String,
             AVVideoExpectedSourceFrameRateKey: frameRate,
@@ -329,7 +394,9 @@ public final class Converter {
         // MARK: Run
         guard reader.startReading() else { throw ConverterError.reader(reader.error) }
         guard writer.startWriting() else { throw ConverterError.writer(writer.error) }
-        writer.startSession(atSourceTime: timeRange.start)
+        // The output always starts at 0, also when the start was trimmed off.
+        writer.startSession(atSourceTime: .zero)
+        let offset = timeRange.start
 
         let frames: Int
         do {
@@ -338,7 +405,10 @@ public final class Converter {
                     var count = 0
                     let loopStart = Date()
                     var lastReport = Date.distantPast
-                    func emit(_ buffer: CVPixelBuffer, _ time: CMTime) async throws {
+                    func emit(_ buffer: CVPixelBuffer, _ sourceTime: CMTime) async throws {
+                        // The reader can hand over a frame just before the In point; leave it out.
+                        guard sourceTime >= offset else { return }
+                        let time = sourceTime - offset
                         let scaled = try await scaler.scale(buffer, time: time)
                         try await Self.waitUntilReady(videoInput, writer: writer)
                         guard adaptor.append(scaled, withPresentationTime: time) else {
@@ -347,7 +417,7 @@ public final class Converter {
                         count += 1
                         guard Date().timeIntervalSince(lastReport) >= 0.25 else { return }
                         lastReport = Date()
-                        let done = min(max((time - timeRange.start).seconds / max(timeRange.duration.seconds, 0.001), 0), 1)
+                        let done = min(max(time.seconds / max(timeRange.duration.seconds, 0.001), 0), 1)
                         let elapsed = Date().timeIntervalSince(loopStart)
                         progress(ConversionProgress(
                             fraction: done, frames: count,
@@ -375,8 +445,9 @@ public final class Converter {
                 for (out, input) in audioPairs {
                     group.addTask {
                         while let sample = autoreleasepool(invoking: { out.copyNextSampleBuffer() }) {
+                            guard let shifted = Self.shift(sample, by: offset) else { continue }
                             try await Self.waitUntilReady(input, writer: writer)
-                            guard input.append(sample) else { throw ConverterError.writer(writer.error) }
+                            guard input.append(shifted) else { throw ConverterError.writer(writer.error) }
                         }
                         input.markAsFinished()
                         return 0
@@ -390,7 +461,11 @@ public final class Converter {
             try await Self.verify(temporary, expectedDuration: timeRange.duration.seconds, frames: frames)
             var subtitlesEmbedded = FFmpeg.isAvailable || !options.includeSubtitles
             do {
-                if options.includeSubtitles { try await Self.addSubtitles(from: input, to: temporary, log: log) }
+                if options.includeSubtitles || !options.metadata.isEmpty {
+                    try await Self.addSubtitles(from: options.includeSubtitles ? input : nil, to: temporary,
+                                                range: options.isTrimmed ? timeRange : nil,
+                                                metadata: options.metadata, log: log)
+                }
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -399,7 +474,13 @@ public final class Converter {
                 subtitlesEmbedded = false
             }
             try fileManager.moveItem(at: temporary, to: output)
-            if !subtitlesEmbedded { Self.copySidecarSubtitles(from: input, to: output) }
+            if !subtitlesEmbedded && options.includeSubtitles {
+                if options.isTrimmed {
+                    log("Subtitle files aren't copied for a trimmed movie: their timing would no longer match.")
+                } else {
+                    Self.copySidecarSubtitles(from: input, to: output)
+                }
+            }
         } catch {
             reader.cancelReading()
             if writer.status == .writing { writer.cancelWriting() }
@@ -433,7 +514,11 @@ public final class Converter {
 
     /// Adds subtitles from inside the source (MKV text tracks) and from .srt/.vtt files beside it,
     /// as switchable tracks. Without FFmpeg, .srt/.vtt files are copied next to the output instead.
-    private static func addSubtitles(from input: URL, to movie: URL, log: (String) -> Void) async throws {
+    /// Also re-applies `metadata`, because FFmpeg rewrites the file. `range` shifts the subtitles
+    /// to match a trimmed movie. Without subtitles to add, the file is left as it is.
+    private static func addSubtitles(from input: URL?, to movie: URL, range: CMTimeRange?,
+                                     metadata: OutputMetadata, log: (String) -> Void) async throws {
+        guard let input else { return }
         let sidecars = sidecarSubtitles(for: input)
         guard FFmpeg.isAvailable else {
             if !sidecars.isEmpty { log("FFmpeg isn't installed, so subtitle files are copied beside the output.") }
@@ -450,7 +535,9 @@ public final class Converter {
             .appendingPathExtension(movie.pathExtension)
         try? FileManager.default.removeItem(at: withSubtitles)
         do {
-            try await FFmpeg.addSubtitles(all, to: movie, output: withSubtitles)
+            try await FFmpeg.addSubtitles(all, to: movie, output: withSubtitles,
+                                          range: range.map { ($0.start.seconds, $0.duration.seconds) },
+                                          metadata: metadata.ffmpegPairs)
             _ = try FileManager.default.replaceItemAt(movie, withItemAt: withSubtitles)
             log("Added \(all.count) subtitle track(s).")
         } catch {
@@ -489,17 +576,16 @@ public final class Converter {
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
             throw ConverterError.skipped("the file has no audio")
         }
-        var duration = try await asset.load(.duration)
-        if let maxSeconds = options.maxSeconds {
-            duration = CMTimeMinimum(duration, CMTime(seconds: maxSeconds, preferredTimescale: 600))
-        }
+        let range = options.timeRange(for: try await asset.load(.duration))
+        let duration = range.duration
+        let offset = range.start
         let format = try await track.load(.formatDescriptions).first
         let codec = format.map { CMFormatDescriptionGetMediaSubType($0) }
         let copy = options.audio == .keep && (codec == kAudioFormatMPEG4AAC || codec == kAudioFormatAppleLossless)
         log(copy ? "Copying the audio as it is" : "Encoding the audio to AAC (stereo, \(options.audioBitrate / 1000) kbit/s)")
 
         let reader = try AVAssetReader(asset: asset)
-        reader.timeRange = CMTimeRange(start: .zero, duration: duration)
+        reader.timeRange = range
         let out = AVAssetReaderTrackOutput(track: track, outputSettings: copy ? nil : [
             AVFormatIDKey: kAudioFormatLinearPCM, AVNumberOfChannelsKey: 2, AVSampleRateKey: 48_000,
         ])
@@ -509,6 +595,7 @@ public final class Converter {
         let temporary = folder.appendingPathComponent(".\(output.deletingPathExtension().lastPathComponent).partial.m4a")
         try? fileManager.removeItem(at: temporary)
         let writer = try AVAssetWriter(outputURL: temporary, fileType: .m4a)
+        writer.metadata = options.metadata.items(for: .m4a)
         let input = AVAssetWriterInput(mediaType: .audio, outputSettings: copy ? nil : [
             AVFormatIDKey: kAudioFormatMPEG4AAC, AVNumberOfChannelsKey: 2, AVSampleRateKey: 48_000,
             AVEncoderBitRateKey: options.audioBitrate,
@@ -524,11 +611,12 @@ public final class Converter {
             var lastReport = Date.distantPast
             while let sample = autoreleasepool(invoking: { out.copyNextSampleBuffer() }) {
                 try Task.checkCancellation()
+                guard let shifted = Self.shift(sample, by: offset) else { continue }
                 try await Self.waitUntilReady(input, writer: writer)
-                guard input.append(sample) else { throw ConverterError.writer(writer.error) }
+                guard input.append(shifted) else { throw ConverterError.writer(writer.error) }
                 if Date().timeIntervalSince(lastReport) >= 0.25 {
                     lastReport = Date()
-                    let done = min(max(CMSampleBufferGetPresentationTimeStamp(sample).seconds / max(duration.seconds, 0.001), 0), 1)
+                    let done = min(max(CMSampleBufferGetPresentationTimeStamp(shifted).seconds / max(duration.seconds, 0.001), 0), 1)
                     let elapsed = Date().timeIntervalSince(started)
                     progress(ConversionProgress(fraction: done, frames: 0, fps: 0,
                                                 secondsLeft: done > 0.01 ? elapsed * (1 - done) / done : nil))
@@ -553,6 +641,27 @@ public final class Converter {
         let bytes = (try? fileManager.attributesOfItem(atPath: output.path)[.size] as? Int64) ?? 0
         return ConversionReport(scalerUsed: .none, sourceSize: .zero, outputSize: .zero, frames: 0,
                                 seconds: Date().timeIntervalSince(started), outputBytes: bytes)
+    }
+
+    /// Moves a compressed or audio sample `offset` earlier, so a trimmed output starts at 0.
+    /// Returns nil for samples that start before the In point.
+    static func shift(_ sample: CMSampleBuffer, by offset: CMTime) -> CMSampleBuffer? {
+        guard offset > .zero else { return sample }
+        guard CMSampleBufferGetPresentationTimeStamp(sample) >= offset else { return nil }
+        var count: CMItemCount = 0
+        guard CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: 0, arrayToFill: nil,
+                                                     entriesNeededOut: &count) == noErr, count > 0 else { return nil }
+        var timing = [CMSampleTimingInfo](repeating: CMSampleTimingInfo(), count: count)
+        guard CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: count, arrayToFill: &timing,
+                                                     entriesNeededOut: &count) == noErr else { return nil }
+        for i in timing.indices {
+            if timing[i].presentationTimeStamp.isValid { timing[i].presentationTimeStamp = timing[i].presentationTimeStamp - offset }
+            if timing[i].decodeTimeStamp.isValid { timing[i].decodeTimeStamp = timing[i].decodeTimeStamp - offset }
+        }
+        var shifted: CMSampleBuffer?
+        CMSampleBufferCreateCopyWithNewTiming(allocator: nil, sampleBuffer: sample, sampleTimingEntryCount: count,
+                                              sampleTimingArray: &timing, sampleBufferOut: &shifted)
+        return shifted
     }
 
     /// Sends frames through filters[start...] in order.

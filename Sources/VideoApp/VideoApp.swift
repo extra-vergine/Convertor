@@ -37,6 +37,7 @@ struct ContentView: View {
     @State private var isImporting = false
     @State private var isEditingCustom = false
     @State private var customSummary = CustomSettings.current.summary
+    @State private var previewJob: Job?
 
     var body: some View {
         @Bindable var queue = queue
@@ -75,7 +76,11 @@ struct ContentView: View {
             }
 
             if !queue.jobs.isEmpty {
-                List(queue.jobs) { JobRow(job: $0) }
+                if let overview = queue.overview {
+                    Text(overview).font(.callout.weight(.medium)).monospacedDigit()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                List(queue.jobs) { job in JobRow(job: job) { previewJob = job } }
                     .listStyle(.inset)
                     .frame(minHeight: 140, maxHeight: 360)
                 HStack(spacing: 10) {
@@ -103,6 +108,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isEditingCustom, onDismiss: { customSummary = CustomSettings.current.summary }) {
             CustomSettingsView()
+        }
+        .sheet(item: $previewJob) { job in
+            PreviewView(job: job).environment(queue)
         }
         .onAppear { monitor.start() }
         .fileImporter(isPresented: $isImporting, allowedContentTypes: [.movie, .folder], allowsMultipleSelection: true) {
@@ -139,11 +147,16 @@ struct ContentView: View {
 
 struct JobRow: View {
     let job: Job
+    var openPreview: () -> Void = {}
 
     var body: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(job.input.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                if let changes {
+                    Label(changes, systemImage: "scissors").font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
                 switch job.state {
                 case .waiting:
                     Text("Waiting · \(job.preset.title)").font(.caption).foregroundStyle(.secondary)
@@ -160,6 +173,9 @@ struct JobRow: View {
                 }
             }
             Spacer()
+            Button(action: openPreview) { Image(systemName: "play.rectangle") }
+                .buttonStyle(.borderless)
+                .help("Preview, trim, file name and tags")
             switch job.state {
             case .waiting, .running:
                 Button { job.cancel() } label: { Image(systemName: "xmark.circle.fill") }
@@ -176,5 +192,19 @@ struct JobRow: View {
             }
         }
         .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2, perform: openPreview)
+    }
+
+    /// "0:12.00–1:20:00.00 · Holiday 2025" when the Preview window changed something.
+    private var changes: String? {
+        var parts: [String] = []
+        if job.edits.trimStart != nil || job.edits.trimEnd != nil {
+            let start = PreviewView.clock(job.edits.trimStart ?? 0)
+            parts.append("\(start)–\(job.edits.trimEnd.map(PreviewView.clock) ?? "end")")
+        }
+        if job.edits.cleanName != nil { parts.append("→ " + job.output.lastPathComponent) }
+        if !job.edits.metadata.isEmpty { parts.append("tags") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
