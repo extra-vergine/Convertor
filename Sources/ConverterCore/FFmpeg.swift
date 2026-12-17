@@ -119,6 +119,11 @@ public enum FFmpeg {
         try await remux(input, to: output)
     }
 
+    /// Unpacks an MKV (etc.) into a MOV ahead of time, for `ConversionOptions.unpackedSource`.
+    public static func unpack(_ input: URL, to output: URL) async throws {
+        try await remux(input, to: output)
+    }
+
     /// True if the preview needs `makePreview` first.
     public static func needsPreviewCopy(_ url: URL) -> Bool { containers.contains(url.pathExtension.lowercased()) }
 

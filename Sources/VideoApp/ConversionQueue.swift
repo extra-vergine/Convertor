@@ -353,13 +353,21 @@ final class ConversionQueue {
         save()
         Log.write("Start: \(job.input.path) → \(job.custom?.summary ?? job.preset.title), \(job.settings.shortDescription(upscaled: job.preset != .sameSize))")
 
+        // An unpacked copy made ahead of time is only for this file; drop any other.
+        let ahead = takeUnpacked(for: job)
         job.task = Task {
             let started = Date()
             if FileManager.default.fileExists(atPath: job.output.path) {
                 job.state = .skipped("Already converted")
                 Log.write("Skipped (already converted): \(job.input.path)")
+                if let ahead { ahead.task.cancel(); try? FileManager.default.removeItem(at: ahead.url) }
             } else {
-                await convert(job)
+                var unpacked: URL?
+                if let ahead, await ahead.task.value { unpacked = ahead.url }
+                // Start on the next MKV now, so it is ready when this file is done.
+                unpackAhead(after: job)
+                await convert(job, unpacked: unpacked)
+                if let unpacked { try? FileManager.default.removeItem(at: unpacked) }
                 if job.state == .done { batchTimes.append(Date().timeIntervalSince(started)) }
             }
             if job.restartAfterCancel {
@@ -373,10 +381,62 @@ final class ConversionQueue {
         }
     }
 
-    private func convert(_ job: Job) async {
+    // MARK: Unpacking ahead
+
+    /// While one file encodes on the Media Engine, FFmpeg unpacks the next MKV into a temporary
+    /// MOV on the internal SSD, so its conversion can start straight away.
+    private var ahead: (id: UUID, url: URL, task: Task<Bool, Never>)?
+
+    private static var unpackFolder: URL {
+        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Convertor/Remux", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    private func takeUnpacked(for job: Job) -> (url: URL, task: Task<Bool, Never>)? {
+        guard let current = ahead else { return nil }
+        ahead = nil
+        if current.id == job.id { return (current.url, current.task) }
+        current.task.cancel()
+        let url = current.url
+        Task { _ = await current.task.value; try? FileManager.default.removeItem(at: url) }
+        return nil
+    }
+
+    private func unpackAhead(after current: Job) {
+        guard ahead == nil, FFmpeg.isAvailable,
+              let next = jobs.first(where: { $0 !== current && $0.state == .waiting && !$0.isHeld }),
+              FFmpeg.needsPreviewCopy(next.input),
+              !FileManager.default.fileExists(atPath: next.output.path) else { return }
+        let size = (try? next.input.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+        let folder = Self.unpackFolder
+        // Leave room on the internal SSD for the current file's own copy too.
+        guard let space = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+                .volumeAvailableCapacityForImportantUsage,
+              space > size * 2 + 20_000_000_000 else { return }
+        let url = folder.appendingPathComponent("\(next.id.uuidString).mov")
+        let input = next.input
+        Log.write("Unpacking ahead: \(input.path)")
+        let task = Task.detached(priority: .utility) { () -> Bool in
+            do {
+                try await FFmpeg.unpack(input, to: url)
+                return !Task.isCancelled
+            } catch {
+                try? FileManager.default.removeItem(at: url)
+                Log.write("Unpacking ahead failed (will unpack when its turn comes): \(error.localizedDescription)")
+                return false
+            }
+        }
+        ahead = (next.id, url, task)
+    }
+
+    private func convert(_ job: Job, unpacked: URL? = nil) async {
+        var options = job.options
+        options.unpackedSource = unpacked
         do {
             let report = try await Converter().convert(
-                input: job.input, output: job.output, options: job.options,
+                input: job.input, output: job.output, options: options,
                 log: { Log.write("  " + $0) },
                 progress: { p in Task { @MainActor in job.progress = p.fraction; job.live = p; self.updateDockBadge() } })
             job.progress = 1

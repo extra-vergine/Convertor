@@ -118,6 +118,9 @@ public struct ConversionOptions: Sendable {
     public var trimEnd: Double?
     /// Title, artist etc. written into the output.
     public var metadata = OutputMetadata()
+    /// An MKV (etc.) already unpacked with `FFmpeg.unpack` while the previous file encoded.
+    /// Used instead of unpacking again, and deleted afterwards.
+    public var unpackedSource: URL?
 
     public var isTrimmed: Bool { (trimStart ?? 0) > 0 || trimEnd != nil }
 
@@ -169,7 +172,14 @@ public final class Converter {
         defer { if let remuxed { try? fileManager.removeItem(at: remuxed) } }
         let ext = input.pathExtension.lowercased()
         let needsRemux = FFmpeg.containers.contains(ext) ? true : !(try await asset.load(.isReadable))
-        if needsRemux {
+        if needsRemux, let unpacked = options.unpackedSource, fileManager.fileExists(atPath: unpacked.path) {
+            remuxed = unpacked
+            log("Using the copy unpacked while the previous file encoded")
+            asset = AVURLAsset(url: unpacked)
+            guard try await asset.load(.isReadable) else {
+                throw ConverterError.skipped("macOS can't read the video in this file")
+            }
+        } else if needsRemux {
             // MKV and friends: FFmpeg copies the streams into a temporary MOV next to the output.
             guard FFmpeg.isAvailable else { throw ConverterError.ffmpegMissing(ext) }
             // The temporary copy goes on the Mac's internal SSD when it has room, so the external
