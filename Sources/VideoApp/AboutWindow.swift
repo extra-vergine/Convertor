@@ -10,6 +10,7 @@ enum AboutWindow {
 
     static func show() {
         if let window {
+            centerOnScreen(window)
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
@@ -23,10 +24,26 @@ enum AboutWindow {
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
         window.title = "About Convertor"
-        window.center()
         self.window = window
+        centerOnScreen(window)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+extension AboutWindow {
+    /// Exactly in the middle of the screen the user is working on (NSWindow.center() puts a window
+    /// a bit above the middle, and only before its SwiftUI content has its final size).
+    static func centerOnScreen(_ window: NSWindow) {
+        window.contentView?.layoutSubtreeIfNeeded()
+        if let size = window.contentViewController?.view.fittingSize, size.width > 0, size.height > 0 {
+            window.setContentSize(size)
+        }
+        guard let screen = NSApp.keyWindow?.screen ?? NSScreen.main ?? window.screen else { return }
+        let area = screen.visibleFrame
+        let frame = window.frame
+        window.setFrameOrigin(NSPoint(x: (area.midX - frame.width / 2).rounded(),
+                                      y: (area.midY - frame.height / 2).rounded()))
     }
 }
 
