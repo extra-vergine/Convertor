@@ -6,8 +6,12 @@ Encoding runs on the Media Engine; upscaling to 4K uses Apple's ML super resolut
 ## The app
 
 ```sh
-scripts/make-app.sh --install   # builds build/Convertor.app and copies it to /Applications
+scripts/mac.sh ffmpeg    # once: builds the bundled FFmpeg (MKV support)
+scripts/mac.sh run       # builds Convertor.app and opens it
+scripts/mac.sh install   # Release build, copied to /Applications
 ```
+
+How builds, tests and releases work is in CLAUDE.md and docs/RELEASE.md.
 
 Drop videos on the window (or click Choose…), pick a preset, and the result lands next to the
 original, e.g. `Holiday (4K HEVC).mov`. Files run one after another.
@@ -27,10 +31,10 @@ Requires macOS 26 and Xcode 26 (Swift 6.2).
 `hevcconvert` drives the same engine (`ConverterCore`) from the terminal.
 
 ```sh
-swift build -c release
-.build/release/hevcconvert ~/Movies/clip.mp4                      # 4K, Lanczos on the GPU
-.build/release/hevcconvert ~/Movies/clip.mp4 --scaler ml          # 4K, Apple ML super resolution (slow)
-.build/release/hevcconvert ~/Movies/clip.mp4 --keep-size          # HEVC only, same size
+swift build -c release --scratch-path ~/Library/Developer/Xcode/DerivedData/Convertor-mac/spm
+~/Library/Developer/Xcode/DerivedData/Convertor-mac/spm/release/hevcconvert ~/Movies/clip.mp4                      # 4K, Lanczos on the GPU
+~/Library/Developer/Xcode/DerivedData/Convertor-mac/spm/release/hevcconvert ~/Movies/clip.mp4 --scaler ml          # 4K, Apple ML super resolution (slow)
+~/Library/Developer/Xcode/DerivedData/Convertor-mac/spm/release/hevcconvert ~/Movies/clip.mp4 --keep-size          # HEVC only, same size
 scripts/compare.sh ~/Movies/clip.mp4 20                           # first 20 s with each scaler
 ```
 
