@@ -10,8 +10,7 @@ enum AboutWindow {
 
     static func show() {
         if let window {
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            present(window)
             return
         }
         let host = NSHostingController(rootView: AboutView())
@@ -23,10 +22,37 @@ enum AboutWindow {
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
         window.title = "About Convertor"
-        window.center()
         self.window = window
+        // SwiftUI gives the window its final height only once it is on screen (about 10 ms later),
+        // so it is centred again whenever its size changes. The user can't resize it.
+        NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) { _ in
+            MainActor.assumeIsolated { centerOnScreen(window) }
+        }
+        present(window)
+    }
+
+    /// Shows the window centred, transparent until its size has settled, so it never appears off-centre first.
+    private static func present(_ window: NSWindow) {
+        centerOnScreen(window)
+        window.alphaValue = 0
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            centerOnScreen(window)
+            window.alphaValue = 1
+        }
+    }
+}
+
+extension AboutWindow {
+    /// Exactly in the middle of the screen the user is working on (NSWindow.center() puts a window
+    /// a bit above the middle, and only before its SwiftUI content has its final size).
+    @MainActor static func centerOnScreen(_ window: NSWindow) {
+        guard let screen = NSApp.keyWindow?.screen ?? NSScreen.main ?? window.screen else { return }
+        let area = screen.visibleFrame
+        let frame = window.frame
+        window.setFrameOrigin(NSPoint(x: (area.midX - frame.width / 2).rounded(),
+                                      y: (area.midY - frame.height / 2).rounded()))
     }
 }
 
