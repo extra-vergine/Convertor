@@ -1,0 +1,101 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+<meta name="color-scheme" content="light dark" />
+<title>If something goes wrong</title>
+<meta name="description" content="Troubleshooting Convertor: open the log, what common log messages and errors mean, failed and skipped files, retrying, free space, drives, FFmpeg and Help." />
+<meta name="keywords" content="troubleshooting, problem, error, failed, log, Show Log, Console, retry, free space, drive, FFmpeg, verification, check, reading failed, writing failed, slow, help" />
+<link rel="stylesheet" href="../shrd/style.css" type="text/css" />
+</head>
+<body>
+<p class="crumb"><a href="index.html">Convertor Help</a></p>
+<a name="troubleshooting"></a>
+<h1>If something goes wrong</h1>
+<p class="lead">Convertor writes every step to a log. Most problems explain themselves there.</p>
+
+<a name="log"></a>
+<h2>The log</h2>
+<p>Choose <strong>Help › Show Log</strong>. The log opens in Console, and is a plain text file at <code>~/Library/Logs/Convertor/Convertor.log</code>. Each file has a “Start:” line, its steps (indented), and then “Done:”, “Skipped”, “Failed:” or “Cancelled:”.</p>
+
+<h2>Failed files</h2>
+<ul>
+<li>The reason shows in red on the row.</li>
+<li><strong>Retry Failed</strong> puts every failed file back in the queue. Many problems (a drive that slept, a busy network share) go away on the second try.</li>
+<li>Failed files never leave a broken result behind, and never change the original.</li>
+</ul>
+
+<a name="messages"></a>
+<h2>What the messages mean</h2>
+<h3>Normal steps</h3>
+<table>
+<tr><th>Log line</th><th>Meaning</th></tr>
+<tr><td>Unpacking .mkv with FFmpeg into …</td><td class="wrap">An MKV (or AVI, TS…) is copied into a temporary file macOS can read. The video isn't changed.</td></tr>
+<tr><td>Using the copy unpacked while the previous file encoded</td><td class="wrap">The MKV was prepared in advance, so this file started straight away.</td></tr>
+<tr><td>Unpacking ahead: …</td><td class="wrap">The next MKV is being prepared while the current file encodes.</td></tr>
+<tr><td>Looking for black bars… / Cropping black bars: keeping …</td><td class="wrap">Black bars were found and are removed. See <a href="custom.html#blackbars">Remove black bars</a>.</td></tr>
+<tr><td>Interlaced video: de-combing</td><td class="wrap">The file is interlaced and is repaired. See <a href="custom.html#decomb">De-comb</a>.</td></tr>
+<tr><td>Non-square pixels (…:1), output is square-pixel</td><td class="wrap">A DVD or TV source with stretched pixels; the result has the correct shape.</td></tr>
+<tr><td>1920x1080 → 3840x2160 using hardware</td><td class="wrap">Source size, result size and the scaler used: hardware, lanczos (GPU), ml, or none.</td></tr>
+<tr><td>Rate: constant quality 65</td><td class="wrap">The quality or bit rate used. See <a href="custom.html#rate">Rate control</a>.</td></tr>
+<tr><td>Encoded 172800 frames in 2400.0 s (72 fps)</td><td class="wrap">The video is done.</td></tr>
+<tr><td>Added 3 subtitle track(s).</td><td class="wrap">Subtitles were put into the result.</td></tr>
+<tr><td>Done: … — 3840×1606 · 9.1 GB · 0:40:12 (72 fps)</td><td class="wrap">Finished: size, file size, time taken and speed.</td></tr>
+</table>
+
+<h3>Notes (the file still converts)</h3>
+<table>
+<tr><th>Log line</th><th>Meaning</th></tr>
+<tr><td>An audio track can't be copied into .mp4; encoding it to AAC with all its channels</td><td class="wrap">Expected for some tracks in .mp4. Surround is kept. See <a href="audio.html">Audio</a>.</td></tr>
+<tr><td>Left out image subtitles a .mov can't hold: …</td><td class="wrap">Blu-ray (PGS) or DVD (VobSub) subtitles can't be stored as text. See <a href="file-types.html#subtitles">Subtitles</a>.</td></tr>
+<tr><td>De-noise skipped: …</td><td class="wrap">This Mac's noise filter can't handle the movie's size. Converted without de-noise.</td></tr>
+<tr><td>ML super resolution unavailable: … Falling back to Lanczos.</td><td class="wrap">ML can't be used for this file (for example a source larger than 1080p). The GPU upscaler is used instead.</td></tr>
+<tr><td>Couldn't add subtitles (…); copying subtitle files instead.</td><td class="wrap">The subtitles couldn't be put inside; .srt/.vtt files next to the movie are copied next to the result.</td></tr>
+<tr><td>Unpacking ahead failed (will unpack when its turn comes)</td><td class="wrap">Harmless: the file is unpacked normally later.</td></tr>
+</table>
+
+<h3>Pauses</h3>
+<table>
+<tr><th>Message</th><th>What to do</th></tr>
+<tr><td>Not enough free space: needs about …, … free.</td><td class="wrap">Make room on the drive the result goes to (or choose another folder in Custom), then click Resume.</td></tr>
+<tr><td>Waiting for <em>drive</em> to be connected</td><td class="wrap">Connect the drive again. The queue continues by itself.</td></tr>
+</table>
+
+<h3>Errors</h3>
+<table>
+<tr><th>Message</th><th>What it means</th></tr>
+<tr><td>… can't be found (is the drive connected?).</td><td class="wrap">The original was moved, renamed or its drive is gone. Put it back and click Retry Failed.</td></tr>
+<tr><td>The file has no video track.</td><td class="wrap">The file only contains sound or is damaged. Use Audio only for sound.</td></tr>
+<tr><td>FFmpeg couldn't read the file: …</td><td class="wrap">The MKV (or AVI, TS…) is damaged or incomplete, for example an unfinished download. The text after the colon is FFmpeg's own explanation.</td></tr>
+<tr><td>FFmpeg is needed for .mkv files and isn't in this build of Convertor.</td><td class="wrap">This copy of Convertor was built without FFmpeg. Build it with <code>scripts/mac.sh ffmpeg</code>, rebuild the app, then Retry Failed.</td></tr>
+<tr><td>Reading failed: …</td><td class="wrap">macOS couldn't decode part of the movie. Often a damaged spot in the file, or a drive that disconnected for a moment. Try Retry Failed; if it fails again, the file is damaged.</td></tr>
+<tr><td>Writing failed: …</td><td class="wrap">The result couldn't be written: usually the target drive filled up or disconnected, or the Media Engine refused an unusual size. Check the drive, then Retry Failed.</td></tr>
+<tr><td>The converted file failed its check: output is …s long, expected …s.</td><td class="wrap">The result was shorter than the original, so it was thrown away. Usually a damaged spot in the original. Try trimming around it in <a href="preview.html">Preview</a>.</td></tr>
+<tr><td>… failed (OSStatus …) / Could not allocate a pixel buffer</td><td class="wrap">A hardware or memory problem, often with very large sizes such as 8K. Try a smaller size, or quit other video apps, then Retry Failed.</td></tr>
+<tr><td>Filter problem: …</td><td class="wrap">De-comb or de-noise couldn't start. Turn it off in Custom for this file.</td></tr>
+</table>
+
+<a name="other"></a>
+<h2>Other problems</h2>
+<h3>Converting is slow</h3>
+<ul>
+<li>Check <strong>Settings</strong>: Encode with Media Engine, and Upscale with Scaler hardware. ML super resolution and the CPU encoder are many times slower.</li>
+<li>De-noise and de-comb cost some speed.</li>
+<li>MKV files read from a slow drive or network share take longer to unpack. A fast external SSD helps.</li>
+</ul>
+<h3>A file isn't added when I drop it</h3>
+<p>Only the <a href="file-types.html#types">accepted file types</a> are picked up, and Convertor's own results are ignored. A file whose result is already in the queue isn't added twice.</p>
+<h3>Help shows an old version or the wrong page</h3>
+<p>macOS keeps a copy of help books. Quit Convertor, run <code>hiutil -P</code> in Terminal to clear that copy, and open Help again.</p>
+
+<div class="footer">
+<div class="lockup">
+<img class="mark" src="../shrd/capricorn.png" alt="" />
+<div class="name">CAPRICORN</div>
+<div class="labs"><span>L</span><span>A</span><span>B</span><span>S</span></div>
+<div class="tagline">DESIGNED IN SWITZERLAND<br />BY RENÉ NESSLER</div>
+</div>
+<p>© 2026 Capricorn Labs. All rights reserved.</p>
+</div>
+</body>
+</html>

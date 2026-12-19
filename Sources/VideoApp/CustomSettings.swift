@@ -130,6 +130,7 @@ struct CustomSettings: Codable, Equatable {
 
 struct CustomSettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openWindow) private var openWindow
     @State private var settings = CustomSettings.current
     @State private var showsAudioInfo = false
 
@@ -194,6 +195,8 @@ struct CustomSettingsView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Audio").font(.headline)
                             Text(AudioInfo.text).fixedSize(horizontal: false, vertical: true)
+                            Button("More in Help") { HelpBook.open(.audio) { openWindow(id: "help") } }
+                                .buttonStyle(.link)
                         }
                         .padding()
                         .frame(width: 360)
@@ -234,6 +237,8 @@ struct CustomSettingsView: View {
             .formStyle(.grouped)
 
             HStack {
+                HelpLink { HelpBook.open(.custom) { openWindow(id: "help") } }
+                    .help("Every Custom option explained")
                 Text("Upscaler and encoder come from Settings (⌘,).").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
