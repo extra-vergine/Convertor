@@ -73,8 +73,8 @@ struct HelpView: View {
                 file type, audio, de-noise, de-comb, subtitles, black-bar removal and the output folder.
                 """)
                 topic("Preview, trim, name and tags", """
-                Click the play button on a row (or double-click it). Scrub through the movie, press I to set the In point \
-                and O to set the Out point, and give the result its own file name, title, artist, year, genre and description. \
+                Click the play button on a row (or double-click it). Scrub through the movie, press ⌥I to set the In point \
+                and ⌥O to set the Out point, and give the result its own file name, title, artist, year, genre and description. \
                 A waiting file waits while the window is open; a file that is converting starts over when you apply.
                 """)
                 topic("The queue", """
