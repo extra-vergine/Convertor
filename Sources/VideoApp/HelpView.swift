@@ -15,6 +15,21 @@ struct HelpCommands: Commands {
     }
 }
 
+/// How Convertor treats each kind of incoming sound. Shown in Help and behind the ⓘ next to
+/// the Audio setting in Custom, so both always say the same.
+enum AudioInfo {
+    static let text = """
+    Every audio track is kept and copied untouched whenever the file allows it: AAC, AC3 (Dolby Digital), \
+    E-AC3 (Dolby Digital Plus, also with Atmos), ALAC and MP3. FLAC becomes ALAC, which is lossless too. \
+    DTS, DTS-HD, TrueHD, Opus, Vorbis and uncompressed PCM are encoded to AAC with every channel kept, so \
+    5.1 stays 5.1 and 7.1 stays 7.1 (Atmos height sound becomes the 7.1 or 5.1 mix). The same happens to a \
+    track that a .mp4 can't hold as it is. Stereo uses the chosen audio bit rate (256 kbit/s unless changed in \
+    Custom); surround gets 96 kbit/s per channel, up to 640 (5.1: 576 kbit/s). \
+    In Custom, "Stereo AAC" mixes every track down to stereo and "No audio" leaves the sound out. \
+    Audio only saves the first track as .m4a: AAC and ALAC are copied, anything else becomes stereo AAC.
+    """
+}
+
 /// A short guide to Convertor, with Capricorn Labs at the bottom.
 struct HelpView: View {
     var body: some View {
@@ -47,6 +62,7 @@ struct HelpView: View {
                 Media Engine. Text subtitles inside the file, and .srt/.vtt files with the same name next to it, become \
                 switchable subtitle tracks. HDR movies are skipped for now, so they keep their HDR.
                 """)
+                topic("Audio", AudioInfo.text)
                 topic("Settings (⌘,)", """
                 Appearance (System, Light, Dark), the encoder (Media Engine or CPU) and the upscaler: Scaler hardware \
                 (fastest, recommended), GPU (fast) or ML super resolution (slowest).
