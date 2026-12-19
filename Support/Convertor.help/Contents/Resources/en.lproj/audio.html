@@ -1,0 +1,55 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+<meta name="color-scheme" content="light dark" />
+<title>Audio</title>
+<meta name="description" content="How Convertor handles every kind of soundtrack: AAC, AC3, E-AC3, Atmos, DTS, TrueHD, FLAC, PCM, 5.1 and 7.1 surround, stereo AAC and audio bit rates." />
+<meta name="keywords" content="audio, sound, soundtrack, AAC, AC3, Dolby Digital, E-AC3, Dolby Digital Plus, Atmos, DTS, DTS-HD, TrueHD, FLAC, ALAC, Apple Lossless, Opus, Vorbis, PCM, MP3, surround, 5.1, 7.1, stereo, bit rate, kbit/s, m4a" />
+<link rel="stylesheet" href="../shrd/style.css" type="text/css" />
+</head>
+<body>
+<p class="crumb"><a href="index.html">Convertor Help</a></p>
+<a name="audio"></a>
+<h1>Audio</h1>
+<p class="lead">Every audio track is kept, and copied untouched whenever the file allows it. Surround stays surround.</p>
+
+<h2>What happens to each kind of sound</h2>
+<table>
+<tr><th>Incoming</th><th>In the result</th></tr>
+<tr><td>AAC, AC3 (Dolby Digital), E-AC3 (Dolby Digital Plus, also with Atmos), ALAC, MP3</td><td class="wrap">Copied untouched</td></tr>
+<tr><td>FLAC</td><td class="wrap">Becomes ALAC (Apple Lossless), which is lossless too</td></tr>
+<tr><td>DTS, DTS-HD, TrueHD, Opus, Vorbis, uncompressed PCM</td><td class="wrap">Encoded to AAC with every channel kept: 5.1 stays 5.1, 7.1 stays 7.1</td></tr>
+</table>
+<ul>
+<li>Atmos height sound in TrueHD becomes the 7.1 or 5.1 mix. Atmos in E-AC3 is copied as it is.</li>
+<li>A track that an .mp4 can't hold as it is is encoded to AAC the same way, with every channel. The log says “An audio track can't be copied into .mp4; encoding it to AAC with all its channels”.</li>
+</ul>
+
+<h2>Bit rates</h2>
+<ul>
+<li>Stereo uses the chosen audio bit rate: 256 kbit/s unless changed in <a href="custom.html#custom-audio">Custom</a>.</li>
+<li>Surround gets 96 kbit/s per channel, up to 640 kbit/s (5.1: 576 kbit/s).</li>
+</ul>
+
+<h2>Custom audio choices</h2>
+<ul>
+<li><strong>Keep all tracks as they are</strong> (default): as described above.</li>
+<li><strong>Stereo AAC</strong>: mixes every track down to stereo AAC at the chosen bit rate.</li>
+<li><strong>No audio</strong>: leaves the sound out.</li>
+</ul>
+
+<h2>Audio only</h2>
+<p>The Audio only preset saves the first track as .m4a. AAC and ALAC are copied; anything else becomes stereo AAC.</p>
+
+<div class="footer">
+<div class="lockup">
+<img class="mark" src="../shrd/capricorn.png" alt="" />
+<div class="name">CAPRICORN</div>
+<div class="labs"><span>L</span><span>A</span><span>B</span><span>S</span></div>
+<div class="tagline">DESIGNED IN SWITZERLAND<br />BY RENÉ NESSLER</div>
+</div>
+<p>© 2026 Capricorn Labs. All rights reserved.</p>
+</div>
+</body>
+</html>

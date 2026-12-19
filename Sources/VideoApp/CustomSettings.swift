@@ -130,7 +130,9 @@ struct CustomSettings: Codable, Equatable {
 
 struct CustomSettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openWindow) private var openWindow
     @State private var settings = CustomSettings.current
+    @State private var showsAudioInfo = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -176,16 +178,35 @@ struct CustomSettingsView: View {
                     Text(".mov (QuickTime)").tag(CustomSettings.Container.mov)
                     Text(".mp4").tag(CustomSettings.Container.mp4)
                 }
-                Picker("Audio", selection: $settings.audio) {
-                    Text("Keep all tracks as they are").tag(AudioMode.keep)
-                    Text("Stereo AAC").tag(AudioMode.aacStereo)
-                    Text("No audio").tag(AudioMode.none)
+                HStack {
+                    Picker("Audio", selection: $settings.audio) {
+                        Text("Keep all tracks as they are").tag(AudioMode.keep)
+                        Text("Stereo AAC").tag(AudioMode.aacStereo)
+                        Text("No audio").tag(AudioMode.none)
+                    }
+                    Button {
+                        showsAudioInfo.toggle()
+                    } label: {
+                        Image(systemName: "info.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("How Convertor handles incoming audio")
+                    .popover(isPresented: $showsAudioInfo, arrowEdge: .trailing) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Audio").font(.headline)
+                            Text(AudioInfo.text).fixedSize(horizontal: false, vertical: true)
+                            Button("More in Help") { HelpBook.open(.audio) { openWindow(id: "help") } }
+                                .buttonStyle(.link)
+                        }
+                        .padding()
+                        .frame(width: 360)
+                    }
                 }
                 if settings.audio != .none {
                     Picker("Audio bit rate", selection: $settings.audioBitrate) {
                         ForEach([96, 128, 160, 192, 256, 320, 384, 512, 640], id: \.self) { Text("\($0) kbit/s").tag($0) }
                     }
-                    .help("Used whenever audio is encoded to AAC (Stereo AAC, or tracks that can't be copied). 320+ is for 5.1.")
+                    .help("Used for stereo AAC: the Stereo AAC setting, and stereo tracks that can't be copied. Surround tracks that are encoded keep their channels and get 96 kbit/s per channel, up to 640 (5.1: 576).")
                 }
                 Picker("De-comb (interlaced video)", selection: $settings.deinterlace) {
                     Text("Off").tag(DeinterlaceMode.off)
@@ -216,6 +237,8 @@ struct CustomSettingsView: View {
             .formStyle(.grouped)
 
             HStack {
+                HelpLink { HelpBook.open(.custom) { openWindow(id: "help") } }
+                    .help("Every Custom option explained")
                 Text("Upscaler and encoder come from Settings (⌘,).").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)

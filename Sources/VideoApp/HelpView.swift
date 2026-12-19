@@ -1,13 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// Help › Convertor Help, plus Show Log.
+/// Help › Convertor Help, plus Show Log. The Help menu's search field (added by macOS) searches the Help Book.
 struct HelpCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(replacing: .help) {
-            Button("Convertor Help") { openWindow(id: "help") }
+            Button("Convertor Help") { HelpBook.open { openWindow(id: "help") } }
                 .keyboardShortcut("?", modifiers: .command)
             Divider()
             Button("Show Log") { NSWorkspace.shared.open(Log.url) }
@@ -15,7 +15,47 @@ struct HelpCommands: Commands {
     }
 }
 
-/// A short guide to Convertor, with Capricorn Labs at the bottom.
+/// The Help Book (Support/Convertor.help, copied into the app and indexed by the Xcode project), shown in
+/// macOS Help. A build without it (swift run) shows the short Help window instead.
+enum HelpBook {
+    /// The pages' anchors (`<a name="…">`), so a button can open Help at its topic.
+    enum Topic: String {
+        case home, custom, audio, fileTypes = "filetypes", troubleshooting
+    }
+
+    private static var name: String? {
+        guard Bundle.main.url(forResource: "Convertor", withExtension: "help") != nil else { return nil }
+        return Bundle.main.object(forInfoDictionaryKey: "CFBundleHelpBookName") as? String
+    }
+
+    /// Opens the Help Book, at `topic` if given; calls `fallback` when this build has no Help Book.
+    @MainActor static func open(_ topic: Topic? = nil, fallback: () -> Void) {
+        guard let name else { return fallback() }
+        NSHelpManager.shared.registerBooks(in: .main)
+        if let topic, topic != .home {
+            NSHelpManager.shared.openHelpAnchor(topic.rawValue, inBook: name)
+        } else {
+            NSApp.showHelp(nil)
+        }
+    }
+}
+
+/// How Convertor treats each kind of incoming sound. Shown in Help and behind the ⓘ next to
+/// the Audio setting in Custom, so both always say the same.
+enum AudioInfo {
+    static let text = """
+    Every audio track is kept and copied untouched whenever the file allows it: AAC, AC3 (Dolby Digital), \
+    E-AC3 (Dolby Digital Plus, also with Atmos), ALAC and MP3. FLAC becomes ALAC, which is lossless too. \
+    DTS, DTS-HD, TrueHD, Opus, Vorbis and uncompressed PCM are encoded to AAC with every channel kept, so \
+    5.1 stays 5.1 and 7.1 stays 7.1 (Atmos height sound becomes the 7.1 or 5.1 mix). The same happens to a \
+    track that a .mp4 can't hold as it is. Stereo uses the chosen audio bit rate (256 kbit/s unless changed in \
+    Custom); surround gets 96 kbit/s per channel, up to 640 (5.1: 576 kbit/s). \
+    In Custom, "Stereo AAC" mixes every track down to stereo and "No audio" leaves the sound out. \
+    Audio only saves the first track as .m4a: AAC and ALAC are copied, anything else becomes stereo AAC.
+    """
+}
+
+/// A short guide to Convertor, with Capricorn Labs at the bottom. Only used when the app has no Help Book.
 struct HelpView: View {
     var body: some View {
         ScrollView {
@@ -33,8 +73,8 @@ struct HelpView: View {
                 file type, audio, de-noise, de-comb, subtitles, black-bar removal and the output folder.
                 """)
                 topic("Preview, trim, name and tags", """
-                Click the play button on a row (or double-click it). Scrub through the movie, press I to set the In point \
-                and O to set the Out point, and give the result its own file name, title, artist, year, genre and description. \
+                Click the play button on a row (or double-click it). Scrub through the movie, press ⌥I to set the In point \
+                and ⌥O to set the Out point, and give the result its own file name, title, artist, year, genre and description. \
                 A waiting file waits while the window is open; a file that is converting starts over when you apply.
                 """)
                 topic("The queue", """
@@ -47,6 +87,7 @@ struct HelpView: View {
                 Media Engine. Text subtitles inside the file, and .srt/.vtt files with the same name next to it, become \
                 switchable subtitle tracks. HDR movies are skipped for now, so they keep their HDR.
                 """)
+                topic("Audio", AudioInfo.text)
                 topic("Settings (⌘,)", """
                 Appearance (System, Light, Dark), the encoder (Media Engine or CPU) and the upscaler: Scaler hardware \
                 (fastest, recommended), GPU (fast) or ML super resolution (slowest).
