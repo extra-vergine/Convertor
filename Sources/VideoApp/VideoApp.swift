@@ -1,4 +1,5 @@
 import AppKit
+import ConverterCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -34,6 +35,10 @@ struct ConvertorApp: App {
             CommandGroup(replacing: .appInfo) {
                 Button("About Convertor") { AboutWindow.show() }
             }
+            CommandGroup(after: .newItem) {
+                // Also here, so Put Back is reachable when the queue is empty.
+                Button("Review Originals…") { queue.wantsOriginalsReview = true }
+            }
             HelpCommands()
         }
 
@@ -56,6 +61,7 @@ struct ContentView: View {
     @State private var isEditingCustom = false
     @State private var customSummary = CustomSettings.current.summary
     @State private var previewJob: Job?
+    @AppStorage(OriginalsSettings.key) private var offersOriginalsReview = false
 
     var body: some View {
         @Bindable var queue = queue
@@ -107,6 +113,10 @@ struct ContentView: View {
                     if queue.failedCount > 0 {
                         Button("Retry Failed") { queue.retryFailed() }
                     }
+                    if offersOriginalsReview || !queue.originals.records.isEmpty {
+                        Button("Review Originals…") { queue.wantsOriginalsReview = true }
+                            .help("Move the originals of checked new files aside, or put them back")
+                    }
                     Button("Clear Finished") { queue.clearFinished() }
                         .disabled(!queue.jobs.contains { $0.isFinished })
                     if queue.pauseReason == nil {
@@ -129,6 +139,9 @@ struct ContentView: View {
         }
         .sheet(item: $previewJob) { job in
             PreviewView(job: job).environment(queue)
+        }
+        .sheet(isPresented: $queue.wantsOriginalsReview) {
+            OriginalsReviewView().environment(queue)
         }
         .onAppear {
             Appearance.apply()
@@ -183,9 +196,19 @@ struct JobRow: View {
                 case .waiting:
                     Text("Waiting · \(job.preset.title)").font(.caption).foregroundStyle(.secondary)
                 case .running:
-                    ProgressView(value: job.progress)
+                    if job.live?.isChecking == true {
+                        ProgressView("Checking: playing the new file through…", value: job.progress)
+                            .font(.caption)
+                    } else {
+                        ProgressView(value: job.progress)
+                    }
                 case .done:
-                    Text(job.summary).font(.caption).foregroundStyle(.secondary)
+                    Text(job.summary + (job.newFileWhenChecked != nil ? " · checked" : ""))
+                        .font(.caption).foregroundStyle(.secondary)
+                    if job.originalMovedTo != nil {
+                        Label("Original moved to \(Originals.folderName)", systemImage: "archivebox")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 case .cancelled:
                     Text("Cancelled").font(.caption).foregroundStyle(.secondary)
                 case .skipped(let why):
