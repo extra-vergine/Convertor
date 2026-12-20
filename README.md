@@ -27,6 +27,12 @@ load to apps, so encoder speed is the gauge for it.
 
 Requires macOS 26 and Xcode 26 (Swift 6.2).
 
+**Removing originals** (off unless turned on in Settings): every new file is also checked
+(`OutputCheck`: streams, then a full decode on the Media Engine) before it gets its real name. Review Originals
+then moves originals of checked files into `Convertor Originals` at the top of the same drive, with a
+`Record.txt` there and `originals.json` in Application Support for Put Back. The rules are in `Originals.verdict`
+(ConverterCore, tested in `OriginalsTests`). Convertor never deletes a movie.
+
 **Help (⌘?)** is a macOS Help Book in `Support/Convertor.help`: plain HTML pages in `Contents/Resources/en.lproj`,
 shared style and images in `Contents/Resources/shrd`. The Xcode project copies it into the app and builds its
 search index with `hiutil` (build phase "Index Help Book"). The anchors the app opens (`HelpBook.Topic` in
