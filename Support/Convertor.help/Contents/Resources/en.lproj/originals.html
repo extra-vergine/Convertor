@@ -1,0 +1,61 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+<meta name="color-scheme" content="light dark" />
+<title>Removing originals</title>
+<meta name="description" content="After converting a folder or a whole drive, move the originals of checked new files into a Convertor Originals folder, put them back, or delete them for good yourself." />
+<meta name="keywords" content="original, originals, delete, remove, free space, trash, Convertor Originals, review, check, play through, verify, put back, undo, record" />
+<link rel="stylesheet" href="../shrd/style.css" type="text/css" />
+</head>
+<body>
+<p class="crumb"><a href="index.html">Convertor Help</a></p>
+<a name="originals"></a>
+<h1>Removing originals</h1>
+<p class="lead">When a folder or a whole drive is converted and the new files are good, you can clear the originals away safely. Convertor never deletes them itself.</p>
+
+<h2>Turn it on</h2>
+<p>In <a href="settings.html">Settings</a>, turn on <strong>Offer to move originals aside after converting</strong>. From then on, every new file is also checked thoroughly before it gets its real name (see below), and the main window has a <strong>Review Originals…</strong> button.</p>
+
+<h2>How each new file is checked</h2>
+<ul>
+<li><strong>Streams</strong>: the running time, the picture size and the number of audio tracks must be what the conversion wrote.</li>
+<li><strong>Play-through</strong>: the Media Engine plays the whole new file once, without showing it. A damaged frame or a missing piece fails the check. The row says “Checking: playing the new file through…” while this runs. It adds some time to each file; the log notes how long.</li>
+<li>A file that fails is not kept, and the row shows why. <strong>Retry Failed</strong> converts it again.</li>
+<li>Files converted while the setting was off can be checked later: <strong>Check</strong> in Review Originals.</li>
+</ul>
+
+<h2>Review Originals</h2>
+<p>When a batch is done, the notification has a <strong>Review Originals</strong> button. The window lists every converted file with its original, a strip of three pictures from the new file, and both sizes. Use the play button to watch a new file.</p>
+<p>Only originals that pass every rule can be ticked. The others say why they stay:</p>
+<ul>
+<li>The conversion finished as done. Failed, cancelled and skipped files (“Already converted”, “Already HEVC”) keep their originals.</li>
+<li>The new file is there and passed its check, and hasn't changed since.</li>
+<li>The original hasn't changed since it was converted.</li>
+<li>The file wasn't trimmed in <a href="preview.html">Preview</a> and isn't Audio only, because then the new file isn't the whole film.</li>
+</ul>
+<p>Tick the originals (or <strong>Select All</strong>) and click <strong>Move … Originals</strong>. Every rule is checked again just before each file moves.</p>
+
+<h2>Where the originals go</h2>
+<p>Into a folder called <strong>Convertor Originals</strong> at the top of the same drive, keeping their folders. For example <em>/Volumes/Movies/Films/Alien.mkv</em> goes to <em>/Volumes/Movies/Convertor Originals/Films/Alien.mkv</em>. On the Mac's own disk the folder is in your home folder. Moving is instant because nothing is copied.</p>
+<p>The folder also holds <strong>Record.txt</strong>, which lists every original, where it came from and its new file, and a short <strong>Read Me.txt</strong>. Subtitle files (.srt, .vtt) next to an original stay where they are.</p>
+<p>Convertor Originals is never converted again when you drop the whole drive onto Convertor.</p>
+
+<h2>Putting originals back</h2>
+<p>In Review Originals, <strong>Moved</strong> lists every original in a Convertor Originals folder. <strong>Put Back</strong> returns one, <strong>Put Back All…</strong> returns them all, each to the folder it came from. If a file with the same name is there now, that original stays in Convertor Originals and nothing is replaced. The new files stay where they are.</p>
+
+<h2>Freeing the space</h2>
+<p>Moving does not free any space. When you're happy with the new files, delete the Convertor Originals folder in Finder and empty the Trash. After that, Put Back is no longer possible.</p>
+<p>The drive must have room for old and new files at the same time. On a nearly full drive, work one big folder at a time: convert, review, delete Convertor Originals, then the next folder. Convertor pauses by itself if a drive gets too full (see <a href="queue.html">The queue</a>).</p>
+
+<div class="footer">
+<div class="lockup">
+<img class="mark" src="../shrd/capricorn.png" alt="" />
+<div class="name">CAPRICORN</div>
+<div class="labs"><span>L</span><span>A</span><span>B</span><span>S</span></div>
+<div class="tagline">DESIGNED IN SWITZERLAND<br />BY RENÉ NESSLER</div>
+</div>
+<p>© 2026 Capricorn Labs. All rights reserved.</p>
+</div>
+</body>
+</html>

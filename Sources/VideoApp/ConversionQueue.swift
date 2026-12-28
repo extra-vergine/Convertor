@@ -103,6 +103,34 @@ final class Job: Identifiable {
     /// Cancelled only so it can start over with new edits.
     var restartAfterCancel = false
 
+    // For Review Originals (see Originals in ConverterCore).
+    /// The original's size and date when its conversion started.
+    var originalWhenConverted: Originals.Stamp?
+    /// What the new file should contain, from the conversion.
+    var expected: OutputCheck.Expected?
+    /// The new file's size and date when it passed the full check; nil if it hasn't (yet).
+    var newFileWhenChecked: Originals.Stamp?
+    var checkFailure: String?
+    /// Where the original went in Convertor Originals, once moved.
+    var originalMovedTo: String?
+    /// While Review Originals plays the new file through (0...1).
+    var checkProgress: Double?
+
+    /// Forgets a previous result, before converting again.
+    func resetResult() {
+        summary = ""
+        expected = nil
+        newFileWhenChecked = nil
+        checkFailure = nil
+    }
+
+    var removalCandidate: Originals.Candidate {
+        Originals.Candidate(original: input, newFile: output, isDone: state == .done, isTrimmed: options.isTrimmed,
+                            isAudioOnly: preset == .audio, originalWhenConverted: originalWhenConverted,
+                            expected: expected, newFileWhenChecked: newFileWhenChecked, checkFailure: checkFailure,
+                            alreadyMoved: originalMovedTo != nil)
+    }
+
     var outputFolder: URL {
         custom?.outputFolder.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? input.deletingLastPathComponent()
     }
@@ -123,6 +151,8 @@ final class Job: Identifiable {
         options.trimStart = edits.trimStart
         options.trimEnd = edits.trimEnd
         options.metadata = edits.metadata
+        // The full check is part of every conversion while removing originals is turned on.
+        options.playThroughCheck = OriginalsSettings.isOn && preset != .audio && !options.isTrimmed
         return options
     }
 
@@ -161,6 +191,14 @@ final class ConversionQueue {
     private var activity: NSObjectProtocol?
 
     var runningJob: Job? { jobs.first { $0.state == .running } }
+    /// Originals moved to Convertor Originals, for Put Back (OriginalsReview.swift).
+    let originals = OriginalsLedger()
+    /// Set to open Review Originals, e.g. from the "finished" notification.
+    var wantsOriginalsReview = false
+    /// Checks started in Review Originals; they go on when the window is closed.
+    var originalsCheck: Task<Void, Never>?
+    /// Counts finished checks, so Review Originals knows to look again.
+    var checksFinished = 0
     /// Seconds each finished file took in this batch, for the overall estimate.
     private var batchTimes: [Double] = []
     private var batchStarted = false
@@ -209,6 +247,7 @@ final class ConversionQueue {
             try? FileManager.default.removeItem(at: caches.appendingPathComponent(folder))
         }
         load()
+        Notifier.setUp(queue: self)
         // A reconnected drive resumes a queue that was waiting for it.
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { [weak self] _ in
@@ -253,7 +292,11 @@ final class ConversionQueue {
             at: url, includingPropertiesForKeys: [.isRegularFileKey],
             options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
         var found: [URL] = []
-        for case let file as URL in enumerator where isMovie(file) { found.append(file) }
+        for case let file as URL in enumerator {
+            // Originals moved aside are never converted again.
+            if Originals.isHoldingFolder(file) { enumerator.skipDescendants(); continue }
+            if isMovie(file) { found.append(file) }
+        }
         return found.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
 
@@ -276,7 +319,9 @@ final class ConversionQueue {
         let failed = failedCount
         var body = "\(done) file\(done == 1 ? "" : "s") converted."
         if failed > 0 { body += " \(failed) failed." }
-        Notifier.post(title: "Convertor is finished", body: body)
+        let reviewable = OriginalsSettings.isOn && jobs.contains { $0.state == .done && $0.originalMovedTo == nil }
+        if reviewable { body += " Review the originals when you're ready." }
+        Notifier.post(title: "Convertor is finished", body: body, offersReview: reviewable)
         Log.write("Queue finished. \(body)")
     }
 
@@ -319,7 +364,7 @@ final class ConversionQueue {
         default:
             job.state = .waiting
             job.progress = 0
-            job.summary = ""
+            job.resetResult()
         }
         save()
         runNext()
@@ -362,6 +407,8 @@ final class ConversionQueue {
         beginActivity()
         job.state = .running
         job.progress = 0
+        job.resetResult()
+        job.originalWhenConverted = Originals.Stamp.of(job.input)
         save()
         Log.write("Start: \(job.input.path) → \(job.custom?.summary ?? job.preset.title), \(job.settings.shortDescription(upscaled: job.preset != .sameSize))")
 
@@ -453,6 +500,8 @@ final class ConversionQueue {
                 progress: { p in Task { @MainActor in job.progress = p.fraction; job.live = p; self.updateDockBadge() } })
             job.progress = 1
             job.state = .done
+            job.expected = report.expected
+            if report.playedThrough { job.newFileWhenChecked = Originals.Stamp.of(job.output) }
             let size = ByteCountFormatter.string(fromByteCount: report.outputBytes, countStyle: .file)
             let time = Duration.seconds(report.seconds).formatted(.time(pattern: .hourMinuteSecond))
             job.summary = job.preset == .audio
@@ -518,6 +567,11 @@ final class ConversionQueue {
             var summary: String?
             var custom: CustomSettings?
             var edits: JobEdits?
+            var originalWhenConverted: Originals.Stamp?
+            var expected: OutputCheck.Expected?
+            var newFileWhenChecked: Originals.Stamp?
+            var checkFailure: String?
+            var originalMovedTo: String?
         }
         var entries: [Entry]
         var pauseReason: String?
@@ -530,7 +584,7 @@ final class ConversionQueue {
         return folder.appendingPathComponent("queue.json")
     }
 
-    private func save() {
+    func save() {
         updateDockBadge()
         let entries = jobs.map { job -> Saved.Entry in
             let (state, message): (String, String?) = switch job.state {
@@ -543,7 +597,10 @@ final class ConversionQueue {
             return Saved.Entry(id: job.id, input: job.input.path, preset: job.preset,
                                encoder: job.settings.encoder.rawValue, scaler: job.settings.scaler.rawValue,
                                state: state, message: message, summary: job.summary.isEmpty ? nil : job.summary,
-                               custom: job.custom, edits: job.edits.isEmpty ? nil : job.edits)
+                               custom: job.custom, edits: job.edits.isEmpty ? nil : job.edits,
+                               originalWhenConverted: job.originalWhenConverted, expected: job.expected,
+                               newFileWhenChecked: job.newFileWhenChecked, checkFailure: job.checkFailure,
+                               originalMovedTo: job.originalMovedTo)
         }
         // A pause the user chose stays; a drive or space pause is re-checked on the next launch.
         let saved = Saved(entries: entries, pauseReason: pauseReason == Self.userPause ? pauseReason : nil)
@@ -571,6 +628,11 @@ final class ConversionQueue {
             }
             job.summary = entry.summary ?? ""
             job.edits = entry.edits ?? JobEdits()
+            job.originalWhenConverted = entry.originalWhenConverted
+            job.expected = entry.expected
+            job.newFileWhenChecked = entry.newFileWhenChecked
+            job.checkFailure = entry.checkFailure
+            job.originalMovedTo = entry.originalMovedTo
             return job
         }
         pauseReason = saved.pauseReason
@@ -604,11 +666,27 @@ enum Notifier {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
-    static func post(title: String, body: String) {
+    static let reviewCategory = "finished-review"
+    static let reviewAction = "review-originals"
+
+    /// Adds the "Review Originals" button to the "finished" banner and listens for it.
+    static func setUp(queue: ConversionQueue) {
+        guard Bundle.main.bundleIdentifier != nil else { return } // not when run outside the app bundle
+        let review = UNNotificationAction(identifier: reviewAction, title: "Review Originals", options: [.foreground])
+        let center = UNUserNotificationCenter.current()
+        center.setNotificationCategories([
+            UNNotificationCategory(identifier: reviewCategory, actions: [review], intentIdentifiers: []),
+        ])
+        NotificationHandler.shared.queue = queue
+        center.delegate = NotificationHandler.shared
+    }
+
+    static func post(title: String, body: String, offersReview: Bool = false) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = .default
+        if offersReview { content.categoryIdentifier = reviewCategory }
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }

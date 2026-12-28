@@ -69,7 +69,7 @@ import Testing
         for file in try Self.htmlFiles() {
             all.formUnion(Self.matches(#"<a name="([^"]+)""#, in: try String(contentsOf: file, encoding: .utf8)))
         }
-        for topic in ["home", "custom", "audio", "filetypes", "troubleshooting"] {
+        for topic in ["home", "custom", "audio", "filetypes", "originals", "troubleshooting"] {
             #expect(all.contains(topic), "missing anchor \(topic)")
         }
     }

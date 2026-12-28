@@ -83,6 +83,8 @@ public struct ConversionProgress: Sendable {
     public var fps: Double
     /// Estimated seconds left, once there is enough data.
     public var secondsLeft: Double?
+    /// True while the finished file is being played through (`ConversionOptions.playThroughCheck`).
+    public var isChecking = false
 }
 
 public struct ConversionOptions: Sendable {
@@ -118,6 +120,9 @@ public struct ConversionOptions: Sendable {
     public var trimEnd: Double?
     /// Title, artist etc. written into the output.
     public var metadata = OutputMetadata()
+    /// Also check the streams and play the finished file through once (`OutputCheck`) before it gets its
+    /// real name. A file that fails is not kept. Needed before its original may be moved away.
+    public var playThroughCheck = false
     /// An MKV (etc.) already unpacked with `FFmpeg.unpack` while the previous file encoded.
     /// Used instead of unpacking again, and deleted afterwards.
     public var unpackedSource: URL?
@@ -145,6 +150,10 @@ public struct ConversionReport: Sendable {
     public var frames: Int
     public var seconds: Double
     public var outputBytes: Int64
+    /// What the file should contain, for checking it again later. nil for audio-only files.
+    public var expected: OutputCheck.Expected?
+    /// The file passed `OutputCheck.streams` and `OutputCheck.playThrough`.
+    public var playedThrough = false
     public var framesPerSecond: Double { seconds > 0 ? Double(frames) / seconds : 0 }
 }
 
@@ -438,6 +447,8 @@ public final class Converter {
         let offset = timeRange.start
 
         let frames: Int
+        var expected: OutputCheck.Expected?
+        var playedThrough = false
         do {
             frames = try await withThrowingTaskGroup(of: Int.self) { group in
                 group.addTask {
@@ -500,11 +511,10 @@ public final class Converter {
             log(String(format: "Encoded %d frames in %.1f s (%.0f fps)", frames, Date().timeIntervalSince(encodeStarted),
                        Double(frames) / max(Date().timeIntervalSince(encodeStarted), 0.001)))
             try await Self.verify(temporary, expectedDuration: timeRange.duration.seconds, frames: frames)
+            expected = OutputCheck.Expected(seconds: timeRange.duration.seconds, frames: frames,
+                                            width: Int(scaler.outputSize.width), height: Int(scaler.outputSize.height),
+                                            audioTracks: audioPairs.count)
             let subtitleStarted = Date()
-            defer {
-                let seconds = Date().timeIntervalSince(subtitleStarted)
-                if seconds > 1 { log(String(format: "Subtitle pass took %.1f s", seconds)) }
-            }
             var subtitlesEmbedded = FFmpeg.isAvailable || !options.includeSubtitles
             do {
                 if options.includeSubtitles || !options.metadata.isEmpty {
@@ -527,6 +537,21 @@ public final class Converter {
                 log("Couldn't add subtitles (\(error.localizedDescription)); copying subtitle files instead.")
                 subtitlesEmbedded = false
             }
+            let subtitleSeconds = Date().timeIntervalSince(subtitleStarted)
+            if subtitleSeconds > 1 { log(String(format: "Subtitle pass took %.1f s", subtitleSeconds)) }
+            if options.playThroughCheck, let expected {
+                // On the final file, after the subtitle pass, so what is checked is what you get.
+                try await OutputCheck.streams(temporary, expected: expected)
+                log("Playing the new file through to check it…")
+                let seconds = try await OutputCheck.playThrough(temporary, expected: expected) { fraction, count, fps in
+                    progress(ConversionProgress(fraction: fraction, frames: count, fps: fps,
+                                                secondsLeft: fraction > 0.01 && fps > 0 ? Double(count) / fps * (1 - fraction) / fraction : nil,
+                                                isChecking: true))
+                }
+                log(String(format: "Check passed: played %d frames in %.1f s (%.0f fps)", frames, seconds,
+                           Double(frames) / max(seconds, 0.001)))
+                playedThrough = true
+            }
             try fileManager.moveItem(at: temporary, to: output)
             if !subtitlesEmbedded && options.includeSubtitles {
                 if options.isTrimmed {
@@ -547,7 +572,8 @@ public final class Converter {
 
         let bytes = (try? fileManager.attributesOfItem(atPath: output.path)[.size] as? Int64) ?? 0
         return ConversionReport(scalerUsed: kind, sourceSize: sourceSize, outputSize: scaler.outputSize,
-                                frames: frames, seconds: Date().timeIntervalSince(started), outputBytes: bytes)
+                                frames: frames, seconds: Date().timeIntervalSince(started), outputBytes: bytes,
+                                expected: expected, playedThrough: playedThrough)
     }
 
     /// Subtitle files next to the movie: "Film.srt", "Film.en.srt", "Film.eng.forced.srt", "Film.de.vtt".

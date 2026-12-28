@@ -20,7 +20,7 @@ struct HelpCommands: Commands {
 enum HelpBook {
     /// The pages' anchors (`<a name="…">`), so a button can open Help at its topic.
     enum Topic: String {
-        case home, custom, audio, fileTypes = "filetypes", troubleshooting
+        case home, custom, audio, fileTypes = "filetypes", originals, troubleshooting
     }
 
     private static var name: String? {
@@ -81,6 +81,11 @@ struct HelpView: View {
                 The line above the list shows "File 12 of 240 · about 9 h left"; the Dock icon shows the files and time left. \
                 The queue is saved, so it continues after quitting or a crash. If a drive is disconnected or full, Convertor \
                 pauses and continues when the drive comes back. Files that already have a result are skipped.
+                """)
+                topic("Removing originals", """
+                Turn on "Offer to move originals aside" in Settings. Each new file is then also played through once to check it. \
+                Review Originals moves the originals of checked files into a "Convertor Originals" folder on the same drive; \
+                Put Back returns them. Nothing is deleted until you delete that folder in Finder.
                 """)
                 topic("MKV, subtitles and HDR", """
                 MKV, AVI and TS files are unpacked with the built-in FFmpeg; the video is still decoded and encoded on the \

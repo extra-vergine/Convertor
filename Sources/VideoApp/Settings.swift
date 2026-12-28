@@ -63,6 +63,7 @@ struct SettingsView: View {
     @AppStorage(EngineSettings.encoderKey) private var encoder: EncoderKind = .mediaEngine
     @AppStorage(EngineSettings.scalerKey) private var scaler: ScalerKind = .hardware
     @AppStorage(Appearance.key) private var appearance: Appearance = .system
+    @AppStorage(OriginalsSettings.key) private var offersOriginalsReview = false
 
     var body: some View {
         Form {
@@ -94,6 +95,13 @@ struct SettingsView: View {
                 .pickerStyle(.radioGroup)
             } footer: {
                 Text("Scaler hardware leaves the GPU idle and is the best choice for big batches. ML invents detail but runs at about 1–2 fps and accepts at most 1080p input. Used by the 4K, 8K and Custom sizes; changes apply to files you add next.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Offer to move originals aside after converting", isOn: $offersOriginalsReview)
+            } footer: {
+                Text("Each new file is also played through once to check it, which adds a little time. When a batch is done, Review Originals moves the originals of checked files into a “Convertor Originals” folder on the same drive. Nothing is deleted until you delete that folder yourself.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
