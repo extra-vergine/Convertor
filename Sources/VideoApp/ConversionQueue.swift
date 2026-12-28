@@ -72,7 +72,7 @@ enum Preset: String, CaseIterable, Identifiable, Codable {
 
     /// True if `url` looks like a file this app wrote, e.g. "Film (4K HEVC).mov" or "Film (1080p HEVC).mp4".
     static func isOutput(_ url: URL) -> Bool {
-        let name = url.deletingPathExtension().lastPathComponent
+        let name = SavedFiles.withoutNumber(url.deletingPathExtension().lastPathComponent)
         return name.hasSuffix(" HEVC)") || name.hasSuffix("(Audio)")
     }
 }
@@ -90,6 +90,10 @@ final class Job: Identifiable {
     /// The preset, with the Custom settings at the time the file was added. Can be changed in the Preview window.
     var choice: PresetChoice
     let settings: EngineSettings
+    /// The folders to recreate in Save to, e.g. "Movies/Films"; nil for a file dropped by itself.
+    let subfolder: String?
+    /// Set when another film already has this one's name in Save to: "Alien (4K HEVC) 2.mov".
+    var number: Int?
     var state: State = .waiting
     var progress: Double = 0
     var live: ConversionProgress?
@@ -127,6 +131,7 @@ final class Job: Identifiable {
         checkFailure = nil
         unsupportedFormat = nil
         warning = nil
+        number = nil
     }
 
     var removalCandidate: Originals.Candidate {
@@ -138,14 +143,26 @@ final class Job: Identifiable {
 
     var preset: Preset { choice.preset }
     var custom: CustomSettings? { choice.custom }
+    /// The folder chosen with Save to; nil saves next to the original.
+    var saveTo: URL? { custom?.outputFolder.map { URL(fileURLWithPath: $0, isDirectory: true) } }
 
     var outputFolder: URL {
-        custom?.outputFolder.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? input.deletingLastPathComponent()
+        saveTo.map { SavedFiles.folder(root: $0, subfolder: subfolder) } ?? input.deletingLastPathComponent()
     }
 
+    /// Without a number.
+    var outputName: String { edits.cleanName ?? choice.defaultOutputName(for: input) }
+
     var output: URL {
-        outputFolder.appendingPathComponent(edits.cleanName ?? choice.defaultOutputName(for: input))
+        outputFolder.appendingPathComponent(SavedFiles.numbered(outputName, number ?? 1))
             .appendingPathExtension(choice.outputExtension)
+    }
+
+    /// Two files in the queue with the same key would do the same work twice. Files with the same name in
+    /// Save to can be different films, so there the original counts too.
+    var duplicateKey: String {
+        guard let saveTo else { return output.path }
+        return [input.path, saveTo.path, outputName, choice.outputExtension].joined(separator: "\n")
     }
 
     var options: ConversionOptions {
@@ -160,11 +177,12 @@ final class Job: Identifiable {
 
     var isFinished: Bool { state != .waiting && state != .running }
 
-    init(id: UUID = UUID(), input: URL, choice: PresetChoice, settings: EngineSettings) {
+    init(id: UUID = UUID(), input: URL, choice: PresetChoice, settings: EngineSettings, subfolder: String? = nil) {
         self.id = id
         self.input = input
         self.choice = choice
         self.settings = settings
+        self.subfolder = subfolder
     }
 
     func cancel() {
@@ -194,6 +212,8 @@ final class ConversionQueue {
     var runningJob: Job? { jobs.first { $0.state == .running } }
     /// Originals moved to Convertor Originals, for Put Back (OriginalsReview.swift).
     let originals = OriginalsLedger()
+    /// Which film each file in a Save to folder came from (SaveTo.swift).
+    let savedFiles = SavedFilesLedger()
     /// Set to open Review Originals, e.g. from the "finished" notification.
     var wantsOriginalsReview = false
     /// Checks started in Review Originals; they go on when the window is closed.
@@ -276,9 +296,15 @@ final class ConversionQueue {
         Task.detached(priority: .userInitiated) {
             let files = urls.flatMap { Self.movies(in: $0) }
             await MainActor.run {
-                let known = Set(self.jobs.filter { $0.state != .cancelled }.map(\.output.path))
-                let new = files.map { Job(input: $0, choice: choice, settings: settings) }
-                    .filter { !known.contains($0.output.path) }
+                var known = Set(self.jobs.filter { $0.state != .cancelled }.map(\.duplicateKey))
+                let new = files.map { Job(input: $0.url, choice: choice, settings: settings,
+                                          subfolder: $0.subfolder) }
+                    .filter { job in
+                        if known.contains(job.duplicateKey) { return false }
+                        // A film dropped twice at once, e.g. with its folder and by itself.
+                        if job.saveTo != nil { known.insert(job.duplicateKey) }
+                        return true
+                    }
                 self.jobs.append(contentsOf: new)
                 self.isScanning = false
                 if !new.isEmpty { Log.write("Added \(new.count) file(s) as \(choice.title).") }
@@ -288,19 +314,22 @@ final class ConversionQueue {
         }
     }
 
-    nonisolated private static func movies(in url: URL) -> [URL] {
+    /// Movies with the folders they were in, starting with the dropped folder itself.
+    nonisolated private static func movies(in url: URL) -> [(url: URL, subfolder: String?)] {
         let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-        guard isDirectory else { return isMovie(url) ? [url] : [] }
+        guard isDirectory else { return isMovie(url) ? [(url, nil)] : [] }
         guard let enumerator = FileManager.default.enumerator(
             at: url, includingPropertiesForKeys: [.isRegularFileKey],
             options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
-        var found: [URL] = []
+        var found: [(url: URL, subfolder: String?)] = []
         for case let file as URL in enumerator {
             // Originals moved aside are never converted again.
             if Originals.isHoldingFolder(file) { enumerator.skipDescendants(); continue }
-            if isMovie(file) { found.append(file) }
+            if isMovie(file) {
+                found.append((file, SavedFiles.subfolder(dropped: url, file: file, level: enumerator.level)))
+            }
         }
-        return found.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        return found.sorted { $0.url.path.localizedStandardCompare($1.url.path) == .orderedAscending }
     }
 
     nonisolated private static func isMovie(_ url: URL) -> Bool {
@@ -405,6 +434,12 @@ final class ConversionQueue {
             }
             return
         }
+        if let reason = missingSaveTo(for: job) {
+            endActivity()
+            pause(reason)
+            Log.write("Paused: \(reason)")
+            return
+        }
         if !batchStarted {
             batchStarted = true
             batchTimes = []
@@ -423,11 +458,18 @@ final class ConversionQueue {
         let ahead = takeUnpacked(for: job)
         job.task = Task {
             let started = Date()
-            if FileManager.default.fileExists(atPath: job.output.path) {
-                job.state = .skipped("Already converted")
+            let found = place(for: job)
+            if case .converted(let file) = found {
+                let saveTo = job.saveTo
+                let elsewhere = file.deletingLastPathComponent().path != job.outputFolder.path
+                job.state = .skipped(elsewhere ? "Already converted: \(Self.path(of: file, in: saveTo))" : "Already converted")
+                if saveTo != nil, !savedFiles.files.isRecorded(file) {
+                    savedFiles.record(file, from: job.input, stamp: job.originalWhenConverted)
+                }
                 Log.write("Skipped (already converted): \(job.input.path)")
                 if let ahead { ahead.task.cancel(); try? FileManager.default.removeItem(at: ahead.url) }
             } else {
+                if case .free(let number) = found, number > 1 { job.number = number }
                 var unpacked: URL?
                 if let ahead, await ahead.task.value { unpacked = ahead.url }
                 // Start on the next MKV now, so it is ready when this file is done.
@@ -474,7 +516,7 @@ final class ConversionQueue {
         guard ahead == nil, FFmpeg.isAvailable,
               let next = jobs.first(where: { $0 !== current && $0.state == .waiting && !$0.isHeld }),
               FFmpeg.needsPreviewCopy(next.input),
-              !FileManager.default.fileExists(atPath: next.output.path) else { return }
+              case .free = place(for: next) else { return }
         let size = (try? next.input.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
         let folder = Self.unpackFolder
         // Leave room on the internal SSD for the current file's own copy too.
@@ -500,7 +542,13 @@ final class ConversionQueue {
     private func convert(_ job: Job, unpacked: URL? = nil) async {
         var options = job.options
         options.unpackedSource = unpacked
+        var newFolders: [URL] = []
+        // Don't leave empty folders behind for a film that was skipped, cancelled or failed.
+        defer { if job.state != .done { SavedFiles.removeIfEmpty(newFolders) } }
         do {
+            if let saveTo = job.saveTo {
+                newFolders = try SavedFiles.createFolders(root: saveTo, subfolder: job.subfolder)
+            }
             let report = try await Converter().convert(
                 input: job.input, output: job.output, options: options,
                 log: { Log.write("  " + $0) },
@@ -508,6 +556,7 @@ final class ConversionQueue {
             job.progress = 1
             job.state = .done
             job.expected = report.expected
+            if job.saveTo != nil { savedFiles.record(job.output, from: job.input, stamp: job.originalWhenConverted) }
             if report.playedThrough { job.newFileWhenChecked = Originals.Stamp.of(job.output) }
             job.warning = report.dolbyVisionWarning
             let size = ByteCountFormatter.string(fromByteCount: report.outputBytes, countStyle: .file)
@@ -532,6 +581,12 @@ final class ConversionQueue {
         } catch {
             handle(error, for: job)
         }
+    }
+
+    /// "Movies/Films/Alien (4K HEVC).mov" for a file in Save to.
+    private static func path(of file: URL, in saveTo: URL?) -> String {
+        guard let saveTo, file.path.hasPrefix(saveTo.path + "/") else { return file.lastPathComponent }
+        return String(file.path.dropFirst(saveTo.path.count + 1))
     }
 
     private func handle(_ error: Error, for job: Job) {
@@ -579,6 +634,8 @@ final class ConversionQueue {
             var summary: String?
             var custom: CustomSettings?
             var presetName: String?
+            var subfolder: String?
+            var number: Int?
             var edits: JobEdits?
             var originalWhenConverted: Originals.Stamp?
             var expected: OutputCheck.Expected?
@@ -613,6 +670,7 @@ final class ConversionQueue {
                                encoder: job.settings.encoder.rawValue, scaler: job.settings.scaler.rawValue,
                                state: state, message: message, summary: job.summary.isEmpty ? nil : job.summary,
                                custom: job.custom, presetName: job.choice.name,
+                               subfolder: job.subfolder, number: job.number,
                                edits: job.edits.isEmpty ? nil : job.edits,
                                originalWhenConverted: job.originalWhenConverted, expected: job.expected,
                                newFileWhenChecked: job.newFileWhenChecked, checkFailure: job.checkFailure,
@@ -636,7 +694,8 @@ final class ConversionQueue {
                                           scaler: ScalerKind(rawValue: entry.scaler) ?? .hardware)
             let job = Job(id: entry.id, input: URL(fileURLWithPath: entry.input),
                           choice: PresetChoice(entry.preset, custom: entry.custom, name: entry.presetName),
-                          settings: settings)
+                          settings: settings, subfolder: entry.subfolder)
+            job.number = entry.number
             switch entry.state {
             case "done": job.state = .done; job.progress = 1
             case "cancelled": job.state = .cancelled
@@ -654,6 +713,10 @@ final class ConversionQueue {
             job.unsupportedFormat = entry.unsupportedFormat
             job.warning = entry.warning
             return job
+        }
+        // Files saved before there was a record of them.
+        for job in jobs where job.state == .done && job.saveTo != nil && !savedFiles.files.isRecorded(job.output) {
+            savedFiles.record(job.output, from: job.input, stamp: job.originalWhenConverted)
         }
         pauseReason = saved.pauseReason
         if !jobs.isEmpty { Log.write("Restored a queue of \(jobs.count) file(s), \(waitingCount) waiting.") }

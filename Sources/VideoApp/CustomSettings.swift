@@ -253,6 +253,7 @@ struct CustomSettingsView: View {
                         Button("Choose…") { chooseFolder() }
                     }
                 }
+                .help("Folders you drop are recreated inside this folder. Files you drop by themselves go straight into it.")
             }
             .formStyle(.grouped)
 
