@@ -1,0 +1,49 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+<meta name="color-scheme" content="light dark" />
+<title>Preview, trim, name and tags</title>
+<meta name="description" content="Preview a movie before converting, set In and Out points to trim it, and give the result its own file name, title, artist, year, genre and description." />
+<meta name="keywords" content="preview, trim, cut, in point, out point, scrub, file name, rename, tags, metadata, title, artist, year, genre, description" />
+<link rel="stylesheet" href="../shrd/style.css" type="text/css" />
+</head>
+<body>
+<p class="crumb"><a href="index.html">Convertor Help</a></p>
+<a name="preview"></a>
+<h1>Preview, trim, name and tags</h1>
+<p class="lead">Check a movie, cut off what you don't want, and name the result, before or after it converts.</p>
+
+<h2>Open the preview</h2>
+<p>Click the play button on a row in the list, or double-click the row. MKV and other files macOS can't play by itself are prepared with the built-in FFmpeg first, which can take a moment for a big file.</p>
+
+<h2>Scrub and trim</h2>
+<ul>
+<li>Play, pause and step frame by frame with the player's controls, or click and drag on the bar below the picture to move through the movie.</li>
+<li>Press <kbd>⌥I</kbd> (Option-I) to set the <strong>In point</strong> (where the result starts) and <kbd>⌥O</kbd> (Option-O) to set the <strong>Out point</strong> (where it ends).</li>
+<li>The links next to the points jump back to them.</li>
+</ul>
+<p>Subtitles are trimmed to match. Subtitle files that are copied beside the result instead (only when FFmpeg is missing) are not copied for a trimmed movie, because their timing would no longer match.</p>
+
+<h2>Name and tags</h2>
+<p>Give the result its own file name, and a title, artist, year, genre and description. Leave the name empty to keep the automatic one, such as “Film (4K HEVC)”. Characters macOS doesn't allow in file names (<code>/</code> and <code>:</code>) are replaced with “-”.</p>
+
+<h2>Applying</h2>
+<ul>
+<li>A waiting file doesn't start while its preview is open.</li>
+<li>A file that is converting starts over when you apply.</li>
+<li>A finished file is queued again with the changes.</li>
+</ul>
+<p>The row shows what you changed, for example “0:12.00–1:20:00.00 · → Holiday 2025.mov · tags”.</p>
+
+<div class="footer">
+<div class="lockup">
+<img class="mark" src="../shrd/capricorn.png" alt="" />
+<div class="name">CAPRICORN</div>
+<div class="labs"><span>L</span><span>A</span><span>B</span><span>S</span></div>
+<div class="tagline">DESIGNED IN SWITZERLAND<br />BY RENÉ NESSLER</div>
+</div>
+<p>© 2026 Capricorn Labs. All rights reserved.</p>
+</div>
+</body>
+</html>

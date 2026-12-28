@@ -1,0 +1,52 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+<meta name="color-scheme" content="light dark" />
+<title>Presets</title>
+<meta name="description" content="The four presets: HEVC 4K upscales to 3840 by 2160, HEVC same size keeps the size, Audio only saves an m4a, Custom has every option." />
+<meta name="keywords" content="preset, HEVC, 4K, upscale, same size, audio only, m4a, custom" />
+<link rel="stylesheet" href="../shrd/style.css" type="text/css" />
+</head>
+<body>
+<p class="crumb"><a href="index.html">Convertor Help</a></p>
+<a name="presets"></a>
+<h1>Presets</h1>
+<p class="lead">Four choices at the top of the window. The first two cover most movies.</p>
+
+<h2>HEVC, 4K</h2>
+<p>Upscales the movie to fit 3840×2160 and converts it to HEVC. The picture is never stretched and never padded: a 16:9 movie becomes 3840×2160, a wide 2.39:1 film becomes about 3840×1606. Black bars that are part of the picture are removed first. The upscaler is chosen in <a href="settings.html">Settings</a>.</p>
+<p>Movies that are larger than 4K are scaled down to fit.</p>
+
+<h2>HEVC, same size</h2>
+<p>Converts to HEVC and keeps the size. The result is usually much smaller than an H.264 or MPEG-2 original at the same quality. A file that is already HEVC at this size is skipped (“Already HEVC at this size”), because there is nothing to gain.</p>
+
+<h2>Audio only</h2>
+<p>Saves just the sound of the first (main) audio track as an .m4a file. AAC and Apple Lossless tracks are copied without re-encoding; anything else becomes stereo AAC at 256 kbit/s. A file without sound is skipped.</p>
+
+<h2>Custom</h2>
+<p>Every detail: size up to 8K, constant quality or a bit rate (VBR/CBR), .mov or .mp4, audio, de-comb, de-noise, subtitles, black-bar removal and the output folder. Choosing Custom opens its settings; <strong>Edit…</strong> opens them again later. See <a href="custom.html">Custom settings</a>.</p>
+
+<h2>What the first two presets use</h2>
+<table>
+<tr><th>Setting</th><th>HEVC, 4K and HEVC, same size</th></tr>
+<tr><td>Quality</td><td class="wrap">Constant quality 65</td></tr>
+<tr><td>File type</td><td class="wrap">.mov</td></tr>
+<tr><td>Audio</td><td class="wrap">All tracks kept (see <a href="audio.html">Audio</a>)</td></tr>
+<tr><td>Subtitles</td><td class="wrap">Kept as switchable tracks</td></tr>
+<tr><td>Black bars</td><td class="wrap">Removed</td></tr>
+<tr><td>De-comb</td><td class="wrap">Auto (interlaced files only)</td></tr>
+<tr><td>De-noise</td><td class="wrap">Off</td></tr>
+</table>
+
+<div class="footer">
+<div class="lockup">
+<img class="mark" src="../shrd/capricorn.png" alt="" />
+<div class="name">CAPRICORN</div>
+<div class="labs"><span>L</span><span>A</span><span>B</span><span>S</span></div>
+<div class="tagline">DESIGNED IN SWITZERLAND<br />BY RENÉ NESSLER</div>
+</div>
+<p>© 2026 Capricorn Labs. All rights reserved.</p>
+</div>
+</body>
+</html>

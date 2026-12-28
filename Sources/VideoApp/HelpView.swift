@@ -1,16 +1,41 @@
 import AppKit
 import SwiftUI
 
-/// Help › Convertor Help, plus Show Log.
+/// Help › Convertor Help, plus Show Log. The Help menu's search field (added by macOS) searches the Help Book.
 struct HelpCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(replacing: .help) {
-            Button("Convertor Help") { openWindow(id: "help") }
+            Button("Convertor Help") { HelpBook.open { openWindow(id: "help") } }
                 .keyboardShortcut("?", modifiers: .command)
             Divider()
             Button("Show Log") { NSWorkspace.shared.open(Log.url) }
+        }
+    }
+}
+
+/// The Help Book (Support/Convertor.help, copied into the app and indexed by the Xcode project), shown in
+/// macOS Help. A build without it (swift run) shows the short Help window instead.
+enum HelpBook {
+    /// The pages' anchors (`<a name="…">`), so a button can open Help at its topic.
+    enum Topic: String {
+        case home, custom, audio, fileTypes = "filetypes", troubleshooting
+    }
+
+    private static var name: String? {
+        guard Bundle.main.url(forResource: "Convertor", withExtension: "help") != nil else { return nil }
+        return Bundle.main.object(forInfoDictionaryKey: "CFBundleHelpBookName") as? String
+    }
+
+    /// Opens the Help Book, at `topic` if given; calls `fallback` when this build has no Help Book.
+    @MainActor static func open(_ topic: Topic? = nil, fallback: () -> Void) {
+        guard let name else { return fallback() }
+        NSHelpManager.shared.registerBooks(in: .main)
+        if let topic, topic != .home {
+            NSHelpManager.shared.openHelpAnchor(topic.rawValue, inBook: name)
+        } else {
+            NSApp.showHelp(nil)
         }
     }
 }
@@ -30,7 +55,7 @@ enum AudioInfo {
     """
 }
 
-/// A short guide to Convertor, with Capricorn Labs at the bottom.
+/// A short guide to Convertor, with Capricorn Labs at the bottom. Only used when the app has no Help Book.
 struct HelpView: View {
     var body: some View {
         ScrollView {
@@ -48,8 +73,8 @@ struct HelpView: View {
                 file type, audio, de-noise, de-comb, subtitles, black-bar removal and the output folder.
                 """)
                 topic("Preview, trim, name and tags", """
-                Click the play button on a row (or double-click it). Scrub through the movie, press I to set the In point \
-                and O to set the Out point, and give the result its own file name, title, artist, year, genre and description. \
+                Click the play button on a row (or double-click it). Scrub through the movie, press ⌥I to set the In point \
+                and ⌥O to set the Out point, and give the result its own file name, title, artist, year, genre and description. \
                 A waiting file waits while the window is open; a file that is converting starts over when you apply.
                 """)
                 topic("The queue", """

@@ -93,7 +93,7 @@ struct PreviewView: View {
 
     private var trimControls: some View {
         HStack(spacing: 8) {
-            Button("Set In (I)") { setIn() }
+            Button("Set In (⌥I)") { setIn() }
             Button { seek(to: inPoint) } label: { Text("In " + Self.clock(inPoint)).monospacedDigit() }
                 .buttonStyle(.link).help("Go to the In point")
             Spacer()
@@ -101,7 +101,7 @@ struct PreviewView: View {
             Spacer()
             Button { seek(to: outPoint) } label: { Text("Out " + Self.clock(outPoint)).monospacedDigit() }
                 .buttonStyle(.link).help("Go to the Out point")
-            Button("Set Out (O)") { setOut() }
+            Button("Set Out (⌥O)") { setOut() }
             Button("Clear") { edits.trimStart = nil; edits.trimEnd = nil }
                 .disabled(edits.trimStart == nil && edits.trimEnd == nil)
         }
@@ -219,10 +219,10 @@ struct PreviewView: View {
         player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
-    /// I and O set the points, unless you're typing in a text field.
+    /// ⌥I and ⌥O set the points, unless you're typing in a text field.
     private func installKeys() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+            guard event.modifierFlags.intersection([.command, .control, .option, .shift]) == .option,
                   !(NSApp.keyWindow?.firstResponder is NSText) else { return event }
             switch event.charactersIgnoringModifiers?.lowercased() {
             case "i": MainActor.assumeIsolated { setIn() }; return nil

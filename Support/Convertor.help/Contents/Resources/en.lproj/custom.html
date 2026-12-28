@@ -1,0 +1,123 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+<meta name="color-scheme" content="light dark" />
+<title>Custom settings</title>
+<meta name="description" content="Every Custom option explained: size, constant quality, VBR and CBR bit rates, mov or mp4, audio, de-comb, de-noise, subtitles, black-bar removal and Save to." />
+<meta name="keywords" content="custom, size, 720p, 1080p, 1440p, 4K, 8K, quality, bit rate, bitrate, VBR, CBR, constant quality, kbit/s, mov, mp4, de-comb, deinterlace, interlaced, de-noise, denoise, grain, noise, black bars, crop, letterbox, subtitles, save to, output folder" />
+<link rel="stylesheet" href="../shrd/style.css" type="text/css" />
+</head>
+<body>
+<p class="crumb"><a href="index.html">Convertor Help</a></p>
+<a name="custom"></a>
+<h1>Custom settings</h1>
+<p class="lead">Choose <strong>Custom</strong> at the top of the window, or click <strong>Edit…</strong> next to its summary. Click <strong>Use These Settings</strong> to keep them.</p>
+
+<div class="note">Settings are copied into each file when it is added. Changing them later doesn't affect files that are already in the queue. The upscaler and the encoder come from <a href="settings.html">Settings</a> (<kbd>⌘,</kbd>).</div>
+
+<a name="size"></a>
+<h2>Size</h2>
+<p>The result is fitted inside the chosen size, up or down, keeping its shape. It is never stretched and never padded with black.</p>
+<table>
+<tr><th>Choice</th><th>Fits inside</th><th>File name</th></tr>
+<tr><td>Original size</td><td>no scaling</td><td>Film (HEVC)</td></tr>
+<tr><td>720p</td><td>1280×720</td><td>Film (720p HEVC)</td></tr>
+<tr><td>1080p</td><td>1920×1080</td><td>Film (1080p HEVC)</td></tr>
+<tr><td>1440p</td><td>2560×1440</td><td>Film (1440p HEVC)</td></tr>
+<tr><td>4K</td><td>3840×2160</td><td>Film (4K HEVC)</td></tr>
+<tr><td>8K</td><td>7680×4320</td><td>Film (8K HEVC)</td></tr>
+</table>
+<p>Even with Original size, the picture is cropped when black bars are removed, and movies with non-square pixels (DVDs, some TV recordings) are turned into square pixels so they keep the right shape everywhere.</p>
+
+<a name="rate"></a>
+<h2>Rate control: quality or bit rate</h2>
+<p>This decides how much data each second of video may use, which sets both how good the picture looks and how big the file gets.</p>
+
+<h3>Constant quality (recommended)</h3>
+<p>You choose how good the picture should look; the encoder decides how much data each scene needs. Calm scenes get little, fast action and film grain get more. You get the same look through the whole movie, but you can't know the file size in advance.</p>
+<p>The <strong>Quality</strong> slider goes from 30 (smaller) to 100 (better). The default is 65, a good balance of picture and size for most films. Above 90 files get much bigger for a difference that's hard to see.</p>
+
+<h3>Variable bit rate (VBR)</h3>
+<p>You choose the average amount of data per second, in kbit/s. The encoder still gives hard scenes more and easy scenes less, with peaks up to twice the average. The file size is predictable: kbit/s × seconds ÷ 8. For example, 20,000 kbit/s for a 2-hour film is about 18 GB.</p>
+
+<h3>Constant bit rate (CBR)</h3>
+<p>Every second gets the same amount of data, whether it needs it or not. Easy scenes waste space and hard ones can look worse. Only use it for a player or service that demands a fixed rate.</p>
+
+<h3>Typical video bit rates for HEVC</h3>
+<table>
+<tr><th>Size</th><th>Typical kbit/s</th><th>About per hour</th></tr>
+<tr><td>720p</td><td>2,000–4,000</td><td>0.9–1.8 GB</td></tr>
+<tr><td>1080p</td><td>4,000–8,000</td><td>1.8–3.6 GB</td></tr>
+<tr><td>1440p</td><td>8,000–12,000</td><td>3.6–5.4 GB</td></tr>
+<tr><td>4K</td><td>15,000–25,000</td><td>6.8–11 GB</td></tr>
+<tr><td>8K</td><td>50,000–80,000</td><td>23–36 GB</td></tr>
+</table>
+<p>Upscaling doesn't add real detail, so an upscaled 1080p film needs less than a native 4K one. If in doubt, use constant quality.</p>
+
+<a name="filetype"></a>
+<h2>File type: .mov or .mp4</h2>
+<table>
+<tr><th></th><th>.mov (QuickTime)</th><th>.mp4</th></tr>
+<tr><td>Best for</td><td class="wrap">Apple devices: Finder, QuickTime Player, TV app, iPhone, iPad, Apple TV</td><td class="wrap">Everything else: smart TVs, Android, Windows, Plex, web browsers</td></tr>
+<tr><td>Audio</td><td class="wrap">Every track that can be copied is copied untouched</td><td class="wrap">A few tracks (for example AC3) can't go into an .mp4 as they are; they are encoded to AAC with every channel kept</td></tr>
+<tr><td>Subtitles</td><td class="wrap">Switchable text tracks</td><td class="wrap">Switchable text tracks</td></tr>
+<tr><td>Tags</td><td class="wrap">Shown in Finder and Spotlight</td><td class="wrap">iTunes-style tags</td></tr>
+</table>
+<p>The picture is identical in both. Pick .mov unless a device needs .mp4.</p>
+
+<a name="custom-audio"></a>
+<h2>Audio</h2>
+<ul>
+<li><strong>Keep all tracks as they are</strong>: every audio track is kept, and copied untouched whenever possible. Surround stays surround.</li>
+<li><strong>Stereo AAC</strong>: every track is mixed down to stereo AAC. Smaller, and plays everywhere.</li>
+<li><strong>No audio</strong>: the result has no sound.</li>
+</ul>
+<p><strong>Audio bit rate</strong> (96 to 640 kbit/s, default 256) is used for stereo AAC: the Stereo AAC setting, and stereo tracks that can't be copied. Surround tracks that need encoding get 96 kbit/s per channel, up to 640 (5.1: 576). The <strong>ⓘ</strong> button next to Audio, and the <a href="audio.html">Audio</a> page, explain every case.</p>
+
+<a name="decomb"></a>
+<h2>De-comb (interlaced video)</h2>
+<p>Old TV recordings, camcorder tapes and many DVDs are <em>interlaced</em>: each frame holds two half-pictures taken a moment apart. On a modern screen, moving edges then show thin horizontal lines, like the teeth of a comb.</p>
+<ul>
+<li><strong>Off</strong>: the picture is left as it is.</li>
+<li><strong>Auto (interlaced files only)</strong>, the default: de-combs only files that are marked as interlaced.</li>
+<li><strong>Always</strong>: de-combs every file. Use it for a file that shows comb lines but isn't marked as interlaced.</li>
+</ul>
+<p>De-combing works on the GPU and only repairs places where the two half-pictures don't match (where something moves). Still parts of the picture keep their full sharpness. On a normal, progressive film, Always changes almost nothing but costs a little speed.</p>
+
+<a name="denoise"></a>
+<h2>De-noise</h2>
+<p>Reduces video noise and heavy film grain with Apple's temporal noise filter, which compares each frame with the frames around it. A cleaner picture also compresses better, so the file gets smaller.</p>
+<ul>
+<li><strong>Off</strong>, the default: nothing is changed. Best for good sources and for film grain you want to keep.</li>
+<li><strong>Light</strong>: for slightly noisy video, such as DVDs or older digital cameras.</li>
+<li><strong>Medium</strong>: for clearly noisy video, such as dark scenes or old TV recordings.</li>
+<li><strong>Strong</strong>: for very noisy sources. Can make faces look waxy and fine detail soft.</li>
+</ul>
+<p>De-noise runs before scaling, on the original frame. If this Mac's noise filter doesn't support the movie's size, the log says “De-noise skipped” and the file is converted without it.</p>
+
+<a name="custom-subtitles"></a>
+<h2>Keep subtitles</h2>
+<p>On by default. Text subtitles inside the file (SRT, ASS/SSA, WebVTT, MP4 text), and .srt or .vtt files with the same name next to the movie, become switchable subtitle tracks, with their language when it is known. Files like “Film.en.srt” or “Film.de.forced.vtt” are picked up too. Image subtitles (PGS from Blu-ray, VobSub from DVD) can't be stored this way and are left out. See <a href="file-types.html#subtitles">Subtitles</a>.</p>
+
+<a name="blackbars"></a>
+<h2>Remove black bars</h2>
+<p>On by default. Many films have black bars that are part of the picture itself: at the top and bottom (letterbox) or at the sides (pillarbox). Removing them saves space and lets the player fit the film to your screen.</p>
+<p>Convertor looks at 12 frames spread over the film, skipping the opening and the credits, and only removes what is black in every one of them. A bright scene, a fade, or subtitles drawn into a bar mean less cropping, never too much. A film that changes shape (for example IMAX scenes) usually keeps its tallest picture.</p>
+<p>Turn it off to keep the frame exactly as it is.</p>
+
+<a name="saveto"></a>
+<h2>Save to</h2>
+<p><strong>Next to the original</strong> is the default. <strong>Choose…</strong> picks another folder, for example on a different drive; <strong>Reset</strong> goes back to next to the original. Convertor checks for free space before each file and pauses the queue if the drive is too full (see <a href="queue.html">The queue</a>).</p>
+
+<div class="footer">
+<div class="lockup">
+<img class="mark" src="../shrd/capricorn.png" alt="" />
+<div class="name">CAPRICORN</div>
+<div class="labs"><span>L</span><span>A</span><span>B</span><span>S</span></div>
+<div class="tagline">DESIGNED IN SWITZERLAND<br />BY RENÉ NESSLER</div>
+</div>
+<p>© 2026 Capricorn Labs. All rights reserved.</p>
+</div>
+</body>
+</html>

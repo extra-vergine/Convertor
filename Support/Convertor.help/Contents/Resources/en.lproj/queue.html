@@ -1,0 +1,59 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+<meta name="color-scheme" content="light dark" />
+<title>The queue</title>
+<meta name="description" content="The queue: progress and time left, Dock badge, pausing and resuming, retrying failed files, and what happens after quitting, a crash, a full or unplugged drive." />
+<meta name="keywords" content="queue, progress, time left, ETA, Dock, badge, pause, resume, retry failed, clear finished, cancel, crash, restart, drive, disconnected, unplugged, full, free space, notification" />
+<link rel="stylesheet" href="../shrd/style.css" type="text/css" />
+</head>
+<body>
+<p class="crumb"><a href="index.html">Convertor Help</a></p>
+<a name="queue"></a>
+<h1>The queue</h1>
+<p class="lead">Built for big batches: hundreds of films, days of work, without babysitting.</p>
+
+<h2>Progress and time left</h2>
+<ul>
+<li>The line above the list shows, for example, “File 12 of 240 · about 9 h left”. The estimate appears once the first file of the batch is done.</li>
+<li>The Dock icon shows the files left and the time left, for example “228 · 9h”.</li>
+<li>The line under the list counts waiting, done, skipped and failed files.</li>
+<li>When everything is done, a notification says how many files were converted and how many failed. The first batch asks for permission to show notifications.</li>
+</ul>
+
+<h2>Buttons</h2>
+<table>
+<tr><th>Button</th><th>What it does</th></tr>
+<tr><td>Pause</td><td class="wrap">Finishes the current file, then waits.</td></tr>
+<tr><td>Resume</td><td class="wrap">Continues the queue (also <kbd>Return</kbd>).</td></tr>
+<tr><td>Retry Failed</td><td class="wrap">Puts every failed file back in the queue.</td></tr>
+<tr><td>Clear Finished</td><td class="wrap">Removes done, skipped, failed and cancelled files from the list. Their results stay on disk.</td></tr>
+<tr><td>✕ on a row</td><td class="wrap">Cancels that file. A cancelled conversion leaves nothing behind.</td></tr>
+<tr><td>Magnifying glass on a row</td><td class="wrap">Shows the result in Finder.</td></tr>
+</table>
+
+<h2>Quitting, crashes and restarts</h2>
+<p>The queue is saved after every change. Quit Convertor, restart the Mac, or even after a crash: the next time Convertor opens, the queue continues where it stopped. A file that was converting starts over from the beginning; its unfinished result is thrown away. A pause you chose stays paused.</p>
+
+<h2>Drives</h2>
+<ul>
+<li><strong>Unplugged drive</strong>: if a movie disappears while it converts, Convertor pauses with “Waiting for <em>drive name</em> to be connected”, and continues by itself when the drive comes back.</li>
+<li><strong>Full drive</strong>: before each file, Convertor checks that there is enough free space for the result. If not, it pauses with “Not enough free space: needs about … , … free”. Make space, then click <strong>Resume</strong>. Connecting a drive also resumes.</li>
+<li>A notification tells you when the queue pauses for one of these reasons.</li>
+</ul>
+
+<h2>MKV files go faster in a batch</h2>
+<p>While one file encodes, Convertor already unpacks the next MKV (or AVI, TS…) into a temporary copy on the Mac's internal SSD, so it can start straight away. The temporary copy is deleted afterwards, and only made when the internal SSD has plenty of room.</p>
+
+<div class="footer">
+<div class="lockup">
+<img class="mark" src="../shrd/capricorn.png" alt="" />
+<div class="name">CAPRICORN</div>
+<div class="labs"><span>L</span><span>A</span><span>B</span><span>S</span></div>
+<div class="tagline">DESIGNED IN SWITZERLAND<br />BY RENÉ NESSLER</div>
+</div>
+<p>© 2026 Capricorn Labs. All rights reserved.</p>
+</div>
+</body>
+</html>

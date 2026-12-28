@@ -1,0 +1,69 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+<meta name="color-scheme" content="light dark" />
+<title>File types, MKV, subtitles and HDR</title>
+<meta name="description" content="Which files Convertor accepts (MOV, MP4, MKV, AVI, TS and more), which video and audio codecs it reads, subtitles, HDR, and every reason a file is skipped." />
+<meta name="keywords" content="file types, formats, containers, codecs, MKV, AVI, TS, M2TS, WebM, WMV, VOB, MPEG, H.264, HEVC, AV1, ProRes, MPEG-2, subtitles, SRT, VTT, PGS, VobSub, HDR, Dolby Vision, HDR10, HLG, skipped, not supported, FFmpeg" />
+<link rel="stylesheet" href="../shrd/style.css" type="text/css" />
+</head>
+<body>
+<p class="crumb"><a href="index.html">Convertor Help</a></p>
+<a name="filetypes"></a>
+<h1>File types, MKV, subtitles and HDR</h1>
+<p class="lead">What goes in, what comes out, and why a file is sometimes skipped.</p>
+
+<a name="types"></a>
+<h2>Files Convertor accepts</h2>
+<p>When you drop a folder, Convertor picks up files with these extensions and ignores everything else (pictures, documents, hidden files, and its own results):</p>
+<table>
+<tr><th>Read by macOS directly</th><td class="wrap">.mov, .mp4, .m4v, .3gp</td></tr>
+<tr><th>Unpacked with the built-in FFmpeg</th><td class="wrap">.mkv, .webm, .avi, .wmv, .flv, .ts, .m2ts, .mts, .vob, .mpg, .mpeg</td></tr>
+</table>
+<p>Files in the second group are unpacked by FFmpeg, which is built into Convertor: the video is copied into a temporary file without changing it, and the picture is still decoded and encoded on the Media Engine. The temporary copy goes on the Mac's internal SSD when there is room, so an external drive only has to read.</p>
+
+<a name="codecs"></a>
+<h2>Video codecs</h2>
+<p>For files unpacked with FFmpeg, these video codecs are supported: <strong>H.264</strong>, <strong>HEVC (H.265)</strong>, <strong>AV1</strong>, <strong>MPEG-4 Part 2</strong> (DivX, Xvid), <strong>MPEG-2</strong> (DVD, TV) and <strong>ProRes</strong>. Others, such as VC-1, WMV video or VP9, are skipped with “… video isn't supported”.</p>
+<p>.mov and .mp4 files can use any codec macOS can play.</p>
+<p>Audio formats are explained on the <a href="audio.html">Audio</a> page.</p>
+
+<a name="subtitles"></a>
+<h2>Subtitles</h2>
+<ul>
+<li>Text subtitles inside the file (SRT, ASS/SSA, WebVTT, MP4 text) become switchable subtitle tracks in the result, in both .mov and .mp4.</li>
+<li>.srt and .vtt files next to the movie with the same name are added too: “Film.srt”, “Film.en.srt”, “Film.eng.forced.srt”, “Film.de.vtt”. A language code in the name becomes the track's language.</li>
+<li>Image subtitles (PGS from Blu-ray, VobSub from DVD) can't be stored as text tracks and are left out. The log lists them: “Left out image subtitles a .mov can't hold: hdmv_pgs_subtitle”.</li>
+<li>Subtitles are turned off with <strong>Keep subtitles</strong> in <a href="custom.html#custom-subtitles">Custom</a>.</li>
+</ul>
+
+<a name="hdr"></a>
+<h2>HDR</h2>
+<p>HDR movies (HDR10, HLG, Dolby Vision) are skipped for now, with “HDR video isn't supported yet”. Converting them today would flatten the picture to standard range, so they are left alone and keep their HDR. Standard-range movies convert as usual.</p>
+
+<a name="skipped"></a>
+<h2>Why a file is skipped</h2>
+<p>A skipped file isn't an error: Convertor decided there was nothing useful to do. The reason shows in the list and in the log.</p>
+<table>
+<tr><th>Message</th><th>Why, and what to do</th></tr>
+<tr><td>Already converted</td><td class="wrap">A result with the same name already exists. Delete or rename it to convert again, or give the file another name in <a href="preview.html">Preview</a>.</td></tr>
+<tr><td>Already HEVC at this size</td><td class="wrap">HEVC, same size had nothing to gain. Use Custom with constant quality if you still want a smaller file.</td></tr>
+<tr><td>HDR video isn't supported yet</td><td class="wrap">See <a href="#hdr">HDR</a> above.</td></tr>
+<tr><td>… video isn't supported</td><td class="wrap">The video codec isn't one of those <a href="#codecs">listed above</a>, for example “vc1 video isn't supported”.</td></tr>
+<tr><td>macOS can't read the video in this file</td><td class="wrap">The file was unpacked, but macOS still can't decode its video. The file may be damaged, or use an unusual profile.</td></tr>
+<tr><td>The file has no audio</td><td class="wrap">Audio only was used on a movie without sound.</td></tr>
+</table>
+<p>A file that <em>fails</em> is different: something went wrong while converting it. See <a href="troubleshooting.html">If something goes wrong</a>.</p>
+
+<div class="footer">
+<div class="lockup">
+<img class="mark" src="../shrd/capricorn.png" alt="" />
+<div class="name">CAPRICORN</div>
+<div class="labs"><span>L</span><span>A</span><span>B</span><span>S</span></div>
+<div class="tagline">DESIGNED IN SWITZERLAND<br />BY RENÉ NESSLER</div>
+</div>
+<p>© 2026 Capricorn Labs. All rights reserved.</p>
+</div>
+</body>
+</html>

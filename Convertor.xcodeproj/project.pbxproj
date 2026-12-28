@@ -11,6 +11,7 @@
 		C0DE0000000000000000001F /* libConverterCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = C0DE0000000000000000000B; };
 		C0DE00000000000000000020 /* libConverterCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = C0DE0000000000000000000B; };
 		C0DE00000000000000000021 /* libConverterCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = C0DE0000000000000000000B; };
+		C0DE00000000000000000038 /* Convertor.help in Resources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000037; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -44,6 +45,7 @@
 		C0DE0000000000000000000E /* ConverterCoreTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ConverterCoreTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C0DE00000000000000000006 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; name = AppIcon.icon; path = Icon/AppIcon.icon; sourceTree = SOURCE_ROOT; };
 		C0DE00000000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		C0DE00000000000000000037 /* Convertor.help */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Convertor.help; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -121,6 +123,7 @@
 			children = (
 				C0DE00000000000000000005,
 				C0DE00000000000000000006,
+				C0DE00000000000000000037,
 			);
 			name = Support;
 			path = Support;
@@ -166,6 +169,7 @@
 				C0DE00000000000000000015,
 				C0DE00000000000000000016,
 				C0DE00000000000000000017,
+				C0DE00000000000000000039,
 				C0DE00000000000000000018,
 			);
 			buildRules = (
@@ -260,6 +264,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C0DE0000000000000000001E,
+				C0DE00000000000000000038,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -291,6 +296,26 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "# Copies the bundled FFmpeg (built once with scripts/mac.sh ffmpeg) into Contents/MacOS for MKV support.\nFF=\"$HOME/Library/Developer/Convertor/ffmpeg/bin\"\nDEST=\"$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH\"\nif [ -x \"$FF/ffmpeg\" ] && [ -x \"$FF/ffprobe\" ]; then\n  mkdir -p \"$DEST\"\n  cp -f \"$FF/ffmpeg\" \"$FF/ffprobe\" \"$DEST/\"\n  codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$DEST/ffmpeg\" \"$DEST/ffprobe\"\nelse\n  echo \"note: FFmpeg is not built yet, so MKV files can't be read. Run scripts/mac.sh ffmpeg once.\"\nfi\n";
+			showEnvVarsInLog = 0;
+		};
+		C0DE00000000000000000039 /* Index Help Book */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Index Help Book";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# Stamps the Help Book with the app's version and builds its search index (Help menu search, Help Viewer).\n# Runs on the copy inside the built app, so nothing is written into the repo (iCloud).\nHELP=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Convertor.help\"\nPAGES=\"$HELP/Contents/Resources/en.lproj\"\nif [ ! -f \"$PAGES/index.html\" ]; then\n  echo \"error: The Help Book wasn't copied into the app ($HELP).\"\n  exit 1\nfi\n/usr/libexec/PlistBuddy -c \"Set :CFBundleShortVersionString $MARKETING_VERSION\" -c \"Set :CFBundleVersion $CURRENT_PROJECT_VERSION\" \"$HELP/Contents/Info.plist\"\nrm -f \"$PAGES/Convertor.cshelpindex\" \"$PAGES/Convertor.helpindex\"\n# Spotlight index (current macOS), with anchors so the app can open a page at a topic.\nif [ ! -x /usr/bin/hiutil ]; then\n  echo \"note: hiutil is missing, so Help can be read but not searched.\"\n  exit 0\nfi\n/usr/bin/hiutil -I corespotlight -Caf \"$PAGES/Convertor.cshelpindex\" \"$PAGES\"\n# Older index format, for Help Viewer versions that still read it; optional.\n/usr/bin/hiutil -I lsm -Caf \"$PAGES/Convertor.helpindex\" \"$PAGES\" > /dev/null 2>&1 || rm -f \"$PAGES/Convertor.helpindex\"\n";
 			showEnvVarsInLog = 0;
 		};
 /* End PBXShellScriptBuildPhase section */

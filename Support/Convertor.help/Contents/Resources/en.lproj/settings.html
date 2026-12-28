@@ -1,0 +1,47 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+<meta name="color-scheme" content="light dark" />
+<title>Settings</title>
+<meta name="description" content="Convertor Settings: Appearance (System, Light, Dark), encoder (Media Engine or CPU) and upscaler (Scaler hardware, GPU Lanczos, ML super resolution)." />
+<meta name="keywords" content="settings, preferences, appearance, dark mode, light mode, encoder, Media Engine, CPU, software, upscaler, upscale, scaler hardware, GPU, Lanczos, ML, super resolution, Neural Engine" />
+<link rel="stylesheet" href="../shrd/style.css" type="text/css" />
+</head>
+<body>
+<p class="crumb"><a href="index.html">Convertor Help</a></p>
+<a name="settings"></a>
+<h1>Settings</h1>
+<p class="lead">Choose <strong>Convertor › Settings…</strong> or press <kbd>⌘,</kbd>.</p>
+
+<h2>Appearance</h2>
+<p><strong>System</strong> follows macOS; <strong>Light</strong> and <strong>Dark</strong> keep Convertor in that look.</p>
+
+<h2>Encode with</h2>
+<ul>
+<li><strong>Media Engine</strong> (default): Apple silicon's video hardware. Many times faster than the CPU and barely uses power. Convertor insists on it and never silently falls back to software.</li>
+<li><strong>CPU (software)</strong>: much slower. It's there for comparison.</li>
+</ul>
+
+<h2>Upscale with</h2>
+<p>Used whenever a movie is resized: the 4K preset and every Custom size except Original size. It matters most when a movie gets bigger.</p>
+<table>
+<tr><th>Choice</th><th>Speed</th><th>When to use it</th></tr>
+<tr><td>Scaler hardware</td><td>Fastest (recommended)</td><td class="wrap">Best for big batches. Uses the Mac's dedicated scaling hardware and leaves the GPU idle.</td></tr>
+<tr><td>GPU (Lanczos)</td><td>Fast</td><td class="wrap">About as fast; can look slightly crisper.</td></tr>
+<tr><td>ML super resolution</td><td>Slowest</td><td class="wrap">Invents detail with machine learning. Runs at about 1–2 frames per second, so a film takes many hours. Only for low-resolution sources: it accepts at most 1080p and only enlarges.</td></tr>
+</table>
+<p>When ML can't be used for a file (too large, scaling down, or non-square pixels), Convertor uses the GPU instead and notes it in the log.</p>
+<p>Settings are copied into each file when it is added, so changes apply to files you add next.</p>
+
+<div class="footer">
+<div class="lockup">
+<img class="mark" src="../shrd/capricorn.png" alt="" />
+<div class="name">CAPRICORN</div>
+<div class="labs"><span>L</span><span>A</span><span>B</span><span>S</span></div>
+<div class="tagline">DESIGNED IN SWITZERLAND<br />BY RENÉ NESSLER</div>
+</div>
+<p>© 2026 Capricorn Labs. All rights reserved.</p>
+</div>
+</body>
+</html>

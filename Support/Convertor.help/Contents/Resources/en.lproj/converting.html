@@ -1,0 +1,57 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+<meta name="color-scheme" content="light dark" />
+<title>Converting</title>
+<meta name="description" content="Drop movies or folders onto Convertor to convert them to HEVC. Results are saved next to the originals, which are never changed." />
+<meta name="keywords" content="convert, drop, drag, folder, choose, output, file name, original, Media Engine" />
+<link rel="stylesheet" href="../shrd/style.css" type="text/css" />
+</head>
+<body>
+<p class="crumb"><a href="index.html">Convertor Help</a></p>
+<a name="converting"></a>
+<h1>Converting</h1>
+<p class="lead">Pick a preset, drop your movies, and Convertor does the rest.</p>
+
+<h2>Add movies</h2>
+<ul>
+<li>Choose a <a href="presets.html">preset</a> at the top of the window first. Each file keeps the preset (and, for Custom, the settings) it was added with, so you can change the preset between drops.</li>
+<li>Drag movies, or whole folders, onto the dashed area. Folders are searched completely, including subfolders, for <a href="file-types.html">movie files</a>. “Looking for movies…” shows while a big folder is scanned.</li>
+<li>Or click <strong>Choose…</strong> and select files or folders.</li>
+</ul>
+<p>Files convert one after another. The Media Engine, Apple silicon's video hardware, does the decoding and encoding, so the Mac stays quick and quiet. Running several files at once wouldn't be faster, because the Media Engine is the bottleneck.</p>
+
+<h2>Where the result goes</h2>
+<p>The result is saved next to the original, with the preset in its name:</p>
+<table>
+<tr><th>Preset</th><th>Example result</th></tr>
+<tr><td>HEVC, 4K</td><td>Film (4K HEVC).mov</td></tr>
+<tr><td>HEVC, same size</td><td>Film (HEVC).mov</td></tr>
+<tr><td>Audio only</td><td>Film (Audio).m4a</td></tr>
+<tr><td>Custom, 1080p, .mp4</td><td>Film (1080p HEVC).mp4</td></tr>
+</table>
+<p>In <a href="custom.html">Custom</a> you can choose another folder with <strong>Save to</strong>. In the <a href="preview.html">Preview</a> window you can give a single file its own name.</p>
+
+<h2>Your originals are safe</h2>
+<ul>
+<li>Convertor never changes or deletes an original.</li>
+<li>A movie is written under a hidden temporary name first. It only gets its real name once it is complete and has passed a check (it must have video and the full running time). An interrupted conversion never leaves a half-finished movie behind.</li>
+<li>Files whose names end in “HEVC)” or “(Audio)” are Convertor's own results and are ignored when you drop a folder again.</li>
+<li>If a result already exists, the file is skipped with “Already converted”. So you can drop the same folder twice without converting anything twice.</li>
+</ul>
+
+<h2>While it runs</h2>
+<p>The panel under the drop area shows the current file, its speed in frames per second, and how busy the CPU, GPU, Media Engine and scaler are. The Mac doesn't go to sleep while files convert (the display still may). When the queue is done, a notification tells you how many files were converted and how many failed.</p>
+
+<div class="footer">
+<div class="lockup">
+<img class="mark" src="../shrd/capricorn.png" alt="" />
+<div class="name">CAPRICORN</div>
+<div class="labs"><span>L</span><span>A</span><span>B</span><span>S</span></div>
+<div class="tagline">DESIGNED IN SWITZERLAND<br />BY RENÉ NESSLER</div>
+</div>
+<p>© 2026 Capricorn Labs. All rights reserved.</p>
+</div>
+</body>
+</html>
