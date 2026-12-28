@@ -5,7 +5,7 @@
 <meta name="color-scheme" content="light dark" />
 <title>File types, MKV, subtitles and HDR</title>
 <meta name="description" content="Which files Convertor accepts (MOV, MP4, MKV, AVI, TS and more), which video and audio codecs it reads, subtitles, HDR, and every reason a file is skipped." />
-<meta name="keywords" content="file types, formats, containers, codecs, MKV, AVI, TS, M2TS, WebM, WMV, VOB, MPEG, H.264, HEVC, AV1, ProRes, MPEG-2, subtitles, SRT, VTT, PGS, VobSub, HDR, Dolby Vision, HDR10, HLG, skipped, not supported, FFmpeg" />
+<meta name="keywords" content="file types, formats, containers, codecs, MKV, AVI, TS, M2TS, WebM, WMV, VOB, MPEG, H.264, HEVC, AV1, ProRes, MPEG-2, subtitles, SRT, VTT, PGS, VobSub, chapters, tags, cover, language, HDR, Dolby Vision, HDR10, HLG, skipped, not supported, FFmpeg" />
 <link rel="stylesheet" href="../shrd/style.css" type="text/css" />
 </head>
 <body>
@@ -37,6 +37,15 @@
 <li>Image subtitles (PGS from Blu-ray, VobSub from DVD) can't be stored as text tracks and are left out. The log lists them: “Left out image subtitles a .mov can't hold: hdmv_pgs_subtitle”.</li>
 <li>Subtitles are turned off with <strong>Keep subtitles</strong> in <a href="custom.html#custom-subtitles">Custom</a>.</li>
 </ul>
+
+<a name="chapters"></a>
+<h2>Chapters, tags and track names</h2>
+<ul>
+<li><strong>Chapter marks</strong> and their names are kept, and moved to match when you trim. Chapters without a name become “Chapter 1”, “Chapter 2” and so on.</li>
+<li>The <strong>title and other tags</strong> of the original are kept, with its cover picture. What you type in <a href="preview.html">Preview</a> replaces them. A .mov keeps all tags; an .mp4 only has room for the usual ones, such as title, artist, year, genre, album, show and season.</li>
+<li>Audio tracks keep their <strong>language and name</strong>, for example “Director's commentary”.</li>
+</ul>
+<p>If chapters can't be put into the new file, the log says so, and <a href="originals.html">Review Originals</a> keeps the original.</p>
 
 <a name="hdr"></a>
 <h2>HDR</h2>
