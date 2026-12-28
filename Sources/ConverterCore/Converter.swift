@@ -76,6 +76,48 @@ public struct OutputMetadata: Codable, Equatable, Sendable {
     }
 }
 
+extension OutputTags {
+    /// Items for AVAssetWriter, like `OutputMetadata.items`, with the original's other tags and cover.
+    func items(for fileType: AVFileType) -> [AVMetadataItem] {
+        let quickTime = fileType == .mov
+        var items = main.items(for: fileType)
+        func add(_ identifier: AVMetadataIdentifier, _ value: NSCopying & NSObjectProtocol, type: CFString? = nil) {
+            let item = AVMutableMetadataItem()
+            item.identifier = identifier
+            item.value = value
+            if let type { item.dataType = type as String } else { item.extendedLanguageTag = "und" }
+            items.append(item)
+        }
+        for (name, value) in other.sorted(by: { $0.key < $1.key }) {
+            if quickTime {
+                if let identifier = AVMetadataItem.identifier(forKey: Self.quickTimeKey(name), keySpace: .quickTimeMetadata) {
+                    add(identifier, value as NSString)
+                }
+            } else {
+                // The rest of `mp4Other` is written by FFmpeg.
+                switch name {
+                case "album": add(.iTunesMetadataAlbum, value as NSString)
+                case "album_artist": add(.iTunesMetadataAlbumArtist, value as NSString)
+                case "composer": add(.iTunesMetadataComposer, value as NSString)
+                case "copyright": add(.iTunesMetadataCopyright, value as NSString)
+                default: break
+                }
+            }
+        }
+        if let cover {
+            let isPNG = cover.starts(with: [0x89, 0x50, 0x4E, 0x47])
+            add(quickTime ? .quickTimeMetadataArtwork : .iTunesMetadataCoverArt, cover as NSData,
+                type: isPNG ? kCMMetadataBaseDataType_PNG : kCMMetadataBaseDataType_JPEG)
+        }
+        return items
+    }
+
+    /// Tags AVAssetWriter can't write into an .mp4 but FFmpeg can.
+    func needsFFmpeg(for fileType: AVFileType) -> Bool {
+        fileType != .mov && !Set(mp4Other.keys).subtracting(["album", "album_artist", "composer", "copyright"]).isEmpty
+    }
+}
+
 public struct ConversionProgress: Sendable {
     public var fraction: Double
     public var frames: Int
@@ -226,20 +268,24 @@ public final class Converter {
                 throw ConverterError.skipped("macOS can't read the video in this file")
             }
         }
+        // Chapters, tags and track names come from the original, also when it was unpacked.
+        let source = await Self.readSource(input, log: log)
+        let cover = await Self.readCover(source, of: input, log: log)
+        let tags = OutputTags(edited: options.metadata, source: source, cover: cover)
         if options.audioOnly {
-            return try await extractAudio(from: asset, output: output, folder: folder, options: options,
+            return try await extractAudio(from: asset, source: source, tags: tags, output: output, folder: folder, options: options,
                                           started: started, log: log, progress: progress)
         }
         guard let videoTrack = try await asset.loadTracks(withMediaType: .video).first else {
             throw ConverterError.noVideoTrack
         }
-        var source = SourceVideo()
+        var picture = SourceVideo()
         if let format = try await videoTrack.load(.formatDescriptions).first {
             let codec = VideoFormat.fourCC(CMFormatDescriptionGetMediaSubType(format))
             dolbyVision = dolbyVision ?? SourceVideo.dolbyVision(in: format)
             if let dolbyVision, !dolbyVision.hasOrdinaryPicture { throw DolbyVision.unsupported }
             guard try await videoTrack.load(.isDecodable) else { throw VideoFormat.unsupported(codec) }
-            source = try await SourceVideo.inspect(asset: asset, track: videoTrack, format: format, dolbyVision: dolbyVision)
+            picture = try await SourceVideo.inspect(asset: asset, track: videoTrack, format: format, dolbyVision: dolbyVision)
             sourceIsHEVC = CMFormatDescriptionGetMediaSubType(format) == kCMVideoCodecType_HEVC
             // naturalSize already includes the pixel aspect ratio; the decoder delivers the stored size.
             if let fields = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_FieldCount) as? NSNumber {
@@ -295,7 +341,7 @@ public final class Converter {
             // super resolution only goes up, by the same factor in both directions
             kind = .lanczos
         }
-        if kind == .ml && source.range.isHDR {
+        if kind == .ml && picture.range.isHDR {
             log("ML super resolution is made for SDR; using the scaler hardware for this HDR movie.")
             kind = .hardware
         }
@@ -315,7 +361,7 @@ public final class Converter {
         case .lanczos:
             scaler = try LanczosScaler(outputSize: outputSize, crop: crop)
         case .hardware:
-            scaler = try HardwareScaler(outputSize: outputSize, crop: crop, range: source.range)
+            scaler = try HardwareScaler(outputSize: outputSize, crop: crop, range: picture.range)
         case .none:
             scaler = PassthroughScaler(size: sourceSize)
         }
@@ -330,15 +376,15 @@ public final class Converter {
         if let strength = options.denoise, strength > 0 {
             do {
                 filters.append(try TemporalDenoiseFilter(width: Int(sourceSize.width), height: Int(sourceSize.height),
-                                                         strength: Float(strength), source: source))
+                                                         strength: Float(strength), source: picture))
                 log(String(format: "De-noising (strength %.2f)", strength))
             } catch {
                 log("De-noise skipped: \(error.localizedDescription)")
             }
         }
-        log("Picture: \(source.range.displayName), \(source.bitDepth)-bit → \(source.range.displayName), 10-bit")
-        if let dolbyVision = source.dolbyVision {
-            log("Dolby Vision profile \(dolbyVision.profile).\(dolbyVision.compatibility): using its \(source.range.displayName) picture")
+        log("Picture: \(picture.range.displayName), \(picture.bitDepth)-bit → \(picture.range.displayName), 10-bit")
+        if let dolbyVision = picture.dolbyVision {
+            log("Dolby Vision profile \(dolbyVision.profile).\(dolbyVision.compatibility): using its \(picture.range.displayName) picture")
         }
         log("Encoder: \(options.encoder == .mediaEngine ? "Media Engine" : "CPU (software)")")
         log("\(Int(sourceSize.width))x\(Int(sourceSize.height)) → \(Int(scaler.outputSize.width))x\(Int(scaler.outputSize.height)) using \(kind.rawValue)")
@@ -354,7 +400,7 @@ public final class Converter {
         let reader = try AVAssetReader(asset: asset)
         reader.timeRange = timeRange
         let videoOutput = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: [
-            kCVPixelBufferPixelFormatTypeKey as String: source.pixelFormat,
+            kCVPixelBufferPixelFormatTypeKey as String: picture.pixelFormat,
             kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
         ])
         videoOutput.alwaysCopiesSampleData = false
@@ -368,13 +414,13 @@ public final class Converter {
             .appendingPathExtension(output.pathExtension.isEmpty ? "mov" : output.pathExtension)
         try? fileManager.removeItem(at: temporary) // leftover from a crash
         let writer = try AVAssetWriter(outputURL: temporary, fileType: fileType)
-        writer.metadata = options.metadata.items(for: fileType)
+        writer.metadata = tags.items(for: fileType)
         var compression: [String: Any] = [
             AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main10_AutoLevel as String,
             AVVideoExpectedSourceFrameRateKey: frameRate,
             AVVideoAllowFrameReorderingKey: true,
         ]
-        compression.merge(source.compressionSettings) { $1 }
+        compression.merge(picture.compressionSettings) { $1 }
         switch options.rateControl {
         case .quality:
             compression[AVVideoQualityKey] = options.quality
@@ -400,7 +446,7 @@ public final class Converter {
                 ? [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder as String: true]
                 : [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: false],
             AVVideoCompressionPropertiesKey: compression,
-            AVVideoColorPropertiesKey: source.range.writerColor,
+            AVVideoColorPropertiesKey: picture.range.writerColor,
         ])
         videoInput.expectsMediaDataInRealTime = false
         videoInput.transform = transform
@@ -409,7 +455,10 @@ public final class Converter {
 
         // Audio: copy it untouched when the container allows, otherwise re-encode to AAC.
         var audioPairs: [(AVAssetReaderTrackOutput, AVAssetWriterInput)] = []
-        for track in options.audio == .none ? [] : audioTracks {
+        // Languages and names, if FFmpeg and macOS see the same tracks.
+        let trackInfo = options.audio != .none && source?.audioTracks.count == audioTracks.count
+            ? source?.audioTracks ?? [] : []
+        for (n, track) in (options.audio == .none ? [] : audioTracks).enumerated() {
             let hint = try await track.load(.formatDescriptions).first
             let passthrough = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: hint)
             let isPCM = hint.map { CMFormatDescriptionGetMediaSubType($0) == kAudioFormatLinearPCM } ?? false
@@ -448,6 +497,10 @@ public final class Converter {
                 audioPairs.append((out, aac))
             }
             audioPairs.last?.1.expectsMediaDataInRealTime = false
+            if trackInfo.indices.contains(n) {
+                audioPairs.last?.1.languageCode = trackInfo[n].language
+                if fileType == .mov, let name = trackInfo[n].name { audioPairs.last?.1.metadata = [Self.trackName(name)] }
+            }
         }
 
         // MARK: Run
@@ -523,41 +576,54 @@ public final class Converter {
             if writer.status != .completed { throw ConverterError.writer(writer.error) }
             log(String(format: "Encoded %d frames in %.1f s (%.0f fps)", frames, Date().timeIntervalSince(encodeStarted),
                        Double(frames) / max(Date().timeIntervalSince(encodeStarted), 0.001)))
-            try await Self.verify(temporary, expectedDuration: timeRange.duration.seconds, frames: frames, range: source.range)
+            try await Self.verify(temporary, expectedDuration: timeRange.duration.seconds, frames: frames, range: picture.range)
+            let chapters = source?.chapters(from: timeRange.start.seconds, length: timeRange.duration.seconds) ?? []
             expected = OutputCheck.Expected(seconds: timeRange.duration.seconds, frames: frames,
                                             width: Int(scaler.outputSize.width), height: Int(scaler.outputSize.height),
-                                            audioTracks: audioPairs.count, range: source.range)
-            let subtitleStarted = Date()
+                                            audioTracks: audioPairs.count, chapters: source == nil ? nil : chapters.count,
+                                            range: picture.range)
+            let extrasStarted = Date()
             var subtitlesEmbedded = FFmpeg.isAvailable || !options.includeSubtitles
+            func embed(subtitles: Bool) async throws {
+                try await Self.embedExtras(subtitlesFrom: subtitles ? input : nil, chapters: chapters, audio: trackInfo,
+                                           tags: tags, in: temporary, fileType: fileType,
+                                           range: options.isTrimmed ? timeRange : nil, log: log)
+            }
             do {
-                if options.includeSubtitles || !options.metadata.isEmpty {
-                    let rewritten = try await Self.addSubtitles(from: options.includeSubtitles ? input : nil,
-                                                                to: temporary,
-                                                                range: options.isTrimmed ? timeRange : nil,
-                                                                metadata: options.metadata, log: log)
-                    if rewritten && fileType == .mov {
-                        do {
-                            try await Self.rewriteTags(temporary, items: options.metadata.items(for: .mov))
-                        } catch {
-                            log("Couldn't write the tags after adding subtitles: \(error.localizedDescription)")
-                        }
-                    }
-                }
+                try await embed(subtitles: options.includeSubtitles)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                // Subtitles are a bonus: never lose a finished conversion over them.
-                log("Couldn't add subtitles (\(error.localizedDescription)); copying subtitle files instead.")
-                subtitlesEmbedded = false
+                // Subtitles and chapters are extras: never lose a finished conversion over them.
+                if options.includeSubtitles {
+                    log("Couldn't add subtitles (\(error.localizedDescription)); copying subtitle files instead.")
+                    subtitlesEmbedded = false
+                    do {
+                        // One bad subtitle shouldn't cost the chapters.
+                        try await embed(subtitles: false)
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        log("Couldn't add chapters and tags: \(error.localizedDescription)")
+                    }
+                } else {
+                    log("Couldn't add chapters and tags: \(error.localizedDescription)")
+                }
             }
-            if source.dolbyVision != nil {
+            // The file was rewritten just now; make sure it is still marked as HDR.
+            try await Self.verify(temporary, expectedDuration: timeRange.duration.seconds, frames: frames, range: picture.range)
+            if picture.dolbyVision != nil {
                 keptDolbyVision = try await Self.isDolbyVision(temporary)
-                log(keptDolbyVision ? "Dolby Vision kept" : "Dolby Vision left out; the \(source.range.displayName) picture is kept")
+                log(keptDolbyVision ? "Dolby Vision kept" : "Dolby Vision left out; the \(picture.range.displayName) picture is kept")
             }
-            let subtitleSeconds = Date().timeIntervalSince(subtitleStarted)
-            if subtitleSeconds > 1 { log(String(format: "Subtitle pass took %.1f s", subtitleSeconds)) }
-            if options.playThroughCheck, let expected {
-                // On the final file, after the subtitle pass, so what is checked is what you get.
+            let extrasSeconds = Date().timeIntervalSince(extrasStarted)
+            if extrasSeconds > 1 { log(String(format: "Adding subtitles, chapters and tags took %.1f s", extrasSeconds)) }
+            let hasChapters = await Self.hasChapters(temporary, count: chapters.count, log: log)
+            let chaptersKept = source != nil && hasChapters
+            // Without its chapters the new file is still good, but it isn't marked as checked, so Review Originals
+            // keeps the original.
+            if options.playThroughCheck, chaptersKept, let expected {
+                // On the final file, after subtitles and chapters, so what is checked is what you get.
                 try await OutputCheck.streams(temporary, expected: expected)
                 log("Playing the new file through to check it…")
                 let seconds = try await OutputCheck.playThrough(temporary, expected: expected) { fraction, count, fps in
@@ -590,8 +656,8 @@ public final class Converter {
         let bytes = (try? fileManager.attributesOfItem(atPath: output.path)[.size] as? Int64) ?? 0
         return ConversionReport(scalerUsed: kind, sourceSize: sourceSize, outputSize: scaler.outputSize,
                                 frames: frames, seconds: Date().timeIntervalSince(started), outputBytes: bytes,
-                                expected: expected, playedThrough: playedThrough, range: source.range,
-                                lostDolbyVision: source.dolbyVision != nil && !keptDolbyVision)
+                                expected: expected, playedThrough: playedThrough, range: picture.range,
+                                lostDolbyVision: picture.dolbyVision != nil && !keptDolbyVision)
     }
 
     /// Subtitle files next to the movie: "Film.srt", "Film.en.srt", "Film.eng.forced.srt", "Film.de.vtt".
@@ -610,49 +676,103 @@ public final class Converter {
         .sorted { $0.file.lastPathComponent < $1.file.lastPathComponent }
     }
 
-    /// Adds subtitles from inside the source (MKV text tracks) and from .srt/.vtt files beside it,
-    /// as switchable tracks. Without FFmpeg, .srt/.vtt files are copied next to the output instead.
-    /// Also re-applies `metadata`, because FFmpeg rewrites the file. `range` shifts the subtitles
-    /// to match a trimmed movie. Without subtitles to add, the file is left as it is.
-    /// Returns true if FFmpeg rewrote the file.
-    @discardableResult
-    private static func addSubtitles(from input: URL?, to movie: URL, range: CMTimeRange?,
-                                     metadata: OutputMetadata, log: (String) -> Void) async throws -> Bool {
-        guard let input else { return false }
-        let sidecars = sidecarSubtitles(for: input)
-        guard FFmpeg.isAvailable else {
-            if !sidecars.isEmpty { log("FFmpeg isn't installed, so subtitle files are copied beside the output.") }
-            return false
-        }
-        let (inside, skipped) = try await FFmpeg.subtitleTracks(in: input)
-        if !skipped.isEmpty {
-            log("Left out image subtitles a .mov can't hold: \(skipped.joined(separator: ", "))")
-        }
-        let all = inside + sidecars
-        guard !all.isEmpty else { return false }
-        let withSubtitles = movie.deletingLastPathComponent()
-            .appendingPathComponent(".\(movie.deletingPathExtension().lastPathComponent).subs")
-            .appendingPathExtension(movie.pathExtension)
-        try? FileManager.default.removeItem(at: withSubtitles)
+    /// Chapters, tags and track names of the original, or nil (with a note in the log) if they can't be read.
+    private static func readSource(_ input: URL, log: (String) -> Void) async -> SourceInfo? {
         do {
-            try await FFmpeg.addSubtitles(all, to: movie, output: withSubtitles,
-                                          range: range.map { ($0.start.seconds, $0.duration.seconds) },
-                                          metadata: metadata.ffmpegPairs)
-            _ = try FileManager.default.replaceItemAt(movie, withItemAt: withSubtitles)
-            log("Added \(all.count) subtitle track(s).")
-            return true
+            let info = try await SourceInfo.read(input)
+            if !info.chapters.isEmpty { log("The original has \(info.chapters.count) chapter(s)") }
+            return info
         } catch {
-            try? FileManager.default.removeItem(at: withSubtitles)
-            throw error
+            log("Couldn't read the original's chapters and tags, so they aren't kept: \(error.localizedDescription)")
+            return nil
         }
     }
 
-    /// Replaces a .mov's tags with `items` (also clearing FFmpeg's "encoder" tag). Only a new
-    /// movie header is written; the picture and sound are not copied.
-    private static func rewriteTags(_ url: URL, items: [AVMetadataItem]) async throws {
+    private static func readCover(_ source: SourceInfo?, of input: URL, log: (String) -> Void) async -> Data? {
+        guard let stream = source?.coverStream else { return nil }
+        let cover = try? await FFmpeg.cover(in: input, stream: stream,
+                                            temporaryFolder: FileManager.default.temporaryDirectory)
+        if cover == nil { log("Couldn't read the cover picture, so it isn't kept.") }
+        return cover
+    }
+
+    private static func trackName(_ name: String) -> AVMetadataItem {
+        let item = AVMutableMetadataItem()
+        item.identifier = .quickTimeUserDataTrackName
+        item.value = name as NSString
+        item.extendedLanguageTag = "und"
+        return item
+    }
+
+    /// True if the finished file has its chapters; says so in the log if not.
+    private static func hasChapters(_ movie: URL, count: Int, log: (String) -> Void) async -> Bool {
+        guard count > 0 else { return true }
+        let found = (try? await SourceInfo.read(movie).chapters.count) ?? 0
+        if found < count { log("Chapters are missing in the new file: it has \(found) of \(count). Keep the original.") }
+        return found >= count
+    }
+
+    /// Puts into the finished movie what AVAssetWriter can't: chapters, and subtitles from inside the source
+    /// (MKV text tracks) and from .srt/.vtt files beside it, as switchable tracks. Without FFmpeg,
+    /// .srt/.vtt files are copied next to the output instead. FFmpeg copies the file for this, so it is left
+    /// as it is when there is nothing to add. `range` shifts the subtitles to match a trimmed movie;
+    /// `chapters` must match it already.
+    private static func embedExtras(subtitlesFrom input: URL?, chapters: [SourceInfo.Chapter],
+                                    audio: [SourceInfo.AudioTrack], tags: OutputTags, in movie: URL,
+                                    fileType: AVFileType, range: CMTimeRange?, log: (String) -> Void) async throws {
+        let sidecars = input.map { sidecarSubtitles(for: $0) } ?? []
+        guard FFmpeg.isAvailable else {
+            if !sidecars.isEmpty { log("FFmpeg isn't installed, so subtitle files are copied beside the output.") }
+            return
+        }
+        var subtitles = sidecars
+        if let input {
+            let (inside, skipped) = try await FFmpeg.subtitleTracks(in: input)
+            if !skipped.isEmpty {
+                log("Left out image subtitles a .mov can't hold: \(skipped.joined(separator: ", "))")
+            }
+            subtitles = inside + sidecars
+        }
+        // AVAssetWriter has already written the track names into a .mov, but can't into an .mp4.
+        let namesMissing = fileType == .mp4 && audio.contains { $0.name != nil }
+        guard !subtitles.isEmpty || !chapters.isEmpty || namesMissing || tags.needsFFmpeg(for: fileType) else { return }
+        let finished = movie.deletingLastPathComponent()
+            .appendingPathComponent(".\(movie.deletingPathExtension().lastPathComponent).extras")
+            .appendingPathExtension(movie.pathExtension)
+        try? FileManager.default.removeItem(at: finished)
+        do {
+            try await FFmpeg.embed(subtitles: subtitles, chapters: chapters, in: movie, output: finished,
+                                   range: range.map { ($0.start.seconds, $0.duration.seconds) },
+                                   audio: audio, metadata: tags.ffmpegPairs)
+            _ = try FileManager.default.replaceItemAt(movie, withItemAt: finished)
+        } catch {
+            try? FileManager.default.removeItem(at: finished)
+            throw error
+        }
+        if !subtitles.isEmpty { log("Added \(subtitles.count) subtitle track(s).") }
+        if !chapters.isEmpty { log("Added \(chapters.count) chapter(s).") }
+        if fileType == .mov {
+            do {
+                try await rewriteHeader(movie, items: tags.items(for: .mov), audio: audio, subtitles: subtitles)
+            } catch {
+                log("Couldn't write the tags after adding subtitles or chapters: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Replaces a .mov's tags with `items` (also clearing FFmpeg's "encoder" tag), and sets the languages
+    /// FFmpeg has no QuickTime name for. Only a new movie header is written; the picture and sound are not copied.
+    private static func rewriteHeader(_ url: URL, items: [AVMetadataItem], audio: [SourceInfo.AudioTrack],
+                                      subtitles: [FFmpeg.Subtitle]) async throws {
         let movie = AVMutableMovie(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         _ = try await movie.load(.duration)
         movie.metadata = items
+        for (track, info) in zip(try await movie.loadTracks(withMediaType: .audio), audio) {
+            if let language = info.language { track.languageCode = language }
+        }
+        for (track, subtitle) in zip(try await movie.loadTracks(withMediaType: .subtitle), subtitles) {
+            if let language = subtitle.language { track.languageCode = language }
+        }
         try movie.writeHeader(to: url, fileType: .mov, options: .addMovieHeaderToDestination)
     }
 
@@ -677,9 +797,9 @@ public final class Converter {
         if available < needed { throw ConverterError.insufficientSpace(needed: needed, available: available) }
     }
 
-    /// Opens the finished file and checks it has video and the full running time.
     /// Audio only: the first (main) audio track into an .m4a, safely written like the movies.
-    private func extractAudio(from asset: AVAsset, output: URL, folder: URL, options: ConversionOptions,
+    private func extractAudio(from asset: AVAsset, source: SourceInfo?, tags: OutputTags,
+                              output: URL, folder: URL, options: ConversionOptions,
                               started: Date, log: @escaping @Sendable (String) -> Void,
                               progress: @escaping @Sendable (ConversionProgress) -> Void) async throws -> ConversionReport {
         let fileManager = FileManager.default
@@ -705,13 +825,14 @@ public final class Converter {
         let temporary = folder.appendingPathComponent(".\(output.deletingPathExtension().lastPathComponent).partial.m4a")
         try? fileManager.removeItem(at: temporary)
         let writer = try AVAssetWriter(outputURL: temporary, fileType: .m4a)
-        writer.metadata = options.metadata.items(for: .m4a)
+        writer.metadata = tags.items(for: .m4a)
         let input = AVAssetWriterInput(mediaType: .audio, outputSettings: copy ? nil : [
             AVFormatIDKey: kAudioFormatMPEG4AAC, AVNumberOfChannelsKey: 2, AVSampleRateKey: 48_000,
             AVEncoderBitRateKey: options.audioBitrate,
                     AVEncoderBitRateStrategyKey: AVAudioBitRateStrategy_Constant,
         ], sourceFormatHint: copy ? format : nil)
         input.expectsMediaDataInRealTime = false
+        input.languageCode = source?.audioTracks.first?.language
         writer.add(input)
 
         guard reader.startReading() else { throw ConverterError.reader(reader.error) }
@@ -740,6 +861,16 @@ public final class Converter {
             guard abs(written - duration.seconds) <= max(1.0, duration.seconds * 0.01) else {
                 throw ConverterError.verificationFailed(
                     String(format: "audio is %.1fs long, expected %.1fs", written, duration.seconds))
+            }
+            do {
+                try await Self.embedExtras(subtitlesFrom: nil,
+                                           chapters: source?.chapters(from: offset.seconds, length: duration.seconds) ?? [],
+                                           audio: Array((source?.audioTracks ?? []).prefix(1)), tags: tags,
+                                           in: temporary, fileType: .m4a, range: nil, log: log)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                log("Couldn't add chapters and tags: \(error.localizedDescription)")
             }
             try fileManager.moveItem(at: temporary, to: output)
         } catch {
@@ -820,6 +951,7 @@ public final class Converter {
         return items
     }
 
+    /// Opens the finished file and checks it has video and the full running time.
     private static func verify(_ url: URL, expectedDuration: Double, frames: Int,
                                range: DynamicRange) async throws {
         let asset = AVURLAsset(url: url)

@@ -66,6 +66,8 @@ scripts/compare.sh ~/Movies/clip.mp4 20                           # first 20 s w
    BT.709, HDR10 and HLG as BT.2020 with their mastering information).
 4. **Audio** is copied untouched when the container can hold it; otherwise it is encoded to AAC with
    every channel kept (5.1 stays 5.1). See Help › Audio.
+5. **Chapters, tags, cover and track names** are read from the original with ffprobe (`SourceInfo`). Chapters and
+   subtitles go in with one FFmpeg stream copy after encoding (`FFmpeg.embed`), which rewrites the file.
 
 ## Speed (M5 Ultra, 20 s of 1080p, step 1 test)
 
@@ -83,7 +85,7 @@ used by the app's presets.
 
 - Dolby Vision: the HDR10, HLG or SDR picture inside the file is kept; only iPhone movies (profile 8.4) can
   stay Dolby Vision. Files with nothing but Dolby Vision (profile 5) are skipped. HDR10+ becomes HDR10.
-- Subtitles and chapters are dropped.
+- Image subtitles (PGS, VobSub) are dropped.
 
 ---
 

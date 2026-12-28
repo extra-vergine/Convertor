@@ -75,6 +75,9 @@ import VideoToolbox
         defer { try? FileManager.default.removeItem(at: folder) }
         let input = folder.appendingPathComponent("in.mov"), output = folder.appendingPathComponent("out.mov")
         try await Self.makeMovie(input, range: range)
+        // A subtitle file sends the result through FFmpeg and a new header too; HDR must survive both.
+        try "1\n00:00:00,000 --> 00:00:00,400\nHello\n"
+            .write(to: folder.appendingPathComponent("in.srt"), atomically: true, encoding: .utf8)
 
         var options = ConversionOptions()
         options.scaler = scaler
