@@ -63,14 +63,14 @@
 <table>
 <tr><th>Message</th><th>What to do</th></tr>
 <tr><td>Not enough free space: needs about …, … free.</td><td class="wrap">Make room on the drive the result goes to (or choose another folder in Custom), then click Resume.</td></tr>
-<tr><td>Waiting for <em>drive</em> to be connected</td><td class="wrap">Connect the drive again. The queue continues by itself.</td></tr>
+<tr><td>Waiting for <em>drive</em> to be connected</td><td class="wrap">The drive with the movies, or with the Save to folder, is missing. Connect it again and the queue continues by itself.</td></tr>
 <tr><td>The Save to folder “…” can't be found</td><td class="wrap">The folder was moved, renamed or deleted. Put it back and click <strong>Resume</strong>, or cancel the waiting files and drop them again with another Save to folder.</td></tr>
 </table>
 
 <h3>Errors</h3>
 <table>
 <tr><th>Message</th><th>What it means</th></tr>
-<tr><td>… can't be found (is the drive connected?).</td><td class="wrap">The original was moved, renamed or its drive is gone. Put it back and click Retry Failed.</td></tr>
+<tr><td>… can't be found. Was it moved, renamed or deleted?</td><td class="wrap">The original is no longer where it was when you added it. The rest of the queue carries on. Put it back and click <strong>Retry Failed</strong>, or drop it again from its new place.</td></tr>
 <tr><td>The file has no video track.</td><td class="wrap">The file only contains sound or is damaged. Use Audio only for sound.</td></tr>
 <tr><td>FFmpeg couldn't read the file: …</td><td class="wrap">The MKV (or AVI, TS…) is damaged or incomplete, for example an unfinished download. The text after the colon is FFmpeg's own explanation.</td></tr>
 <tr><td>FFmpeg is needed for .mkv files and isn't in this build of Convertor.</td><td class="wrap">This copy of Convertor was built without FFmpeg. Build it with <code>scripts/mac.sh ffmpeg</code>, rebuild the app, then Retry Failed.</td></tr>

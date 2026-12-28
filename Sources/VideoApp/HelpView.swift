@@ -82,7 +82,7 @@ struct HelpView: View {
                 topic("The queue", """
                 The line above the list shows "File 12 of 240 · about 9 h left"; the Dock icon shows the files and time left. \
                 The queue is saved, so it continues after quitting or a crash. If a drive is disconnected or full, Convertor \
-                pauses and continues when the drive comes back. Files that already have a result are skipped.
+                pauses and continues when the drive comes back. A film that was moved or renamed fails by itself; the rest carries on. Files that already have a result are skipped.
                 """)
                 topic("Removing originals", """
                 Turn on "Offer to move originals aside" in Settings. Each new file is then also played through once to check it. \

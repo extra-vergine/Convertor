@@ -47,16 +47,14 @@ extension ConversionQueue {
                                       ext: job.choice.outputExtension, root: root, subfolder: job.subfolder, taken: taken)
     }
 
+    static func waiting(for drive: String) -> String { "Waiting for \(drive) to be connected" }
+
     /// Why nothing can be saved for this file right now, or nil if its Save to folder is there.
     func missingSaveTo(for job: Job) -> String? {
         guard let root = job.saveTo else { return nil }
+        if let drive = Drive.disconnected(for: root) { return Self.waiting(for: drive) }
         var isDirectory: ObjCBool = false
         if FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory), isDirectory.boolValue { return nil }
-        let components = root.pathComponents
-        if components.count > 2, components[1] == "Volumes",
-           !FileManager.default.fileExists(atPath: "/Volumes/\(components[2])") {
-            return "Waiting for \(components[2]) to be connected"
-        }
         return "The Save to folder “\(root.lastPathComponent)” can't be found"
     }
 }

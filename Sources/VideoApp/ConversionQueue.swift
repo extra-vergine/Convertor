@@ -581,9 +581,9 @@ final class ConversionQueue {
             job.state = .skipped(why.prefix(1).uppercased() + why.dropFirst())
             Log.write("Skipped (\(why)): \(job.input.path)")
         } catch let error as ConverterError {
-            handle(error, for: job)
+            await handle(error, for: job)
         } catch {
-            handle(error, for: job)
+            await handle(error, for: job)
         }
     }
 
@@ -593,23 +593,44 @@ final class ConversionQueue {
         return String(file.path.dropFirst(saveTo.path.count + 1))
     }
 
-    private func handle(_ error: Error, for job: Job) {
+    /// Decides what an error means for the queue: a missing drive, a missing Save to folder or a full drive holds
+    /// it, because every next file would fail too. Anything else is only about this file, and the queue carries on.
+    private func handle(_ error: Error, for job: Job) async {
         if case ConverterError.insufficientSpace = error {
             // Not this file's fault: put it back and hold the queue.
-            job.state = .waiting
-            pause(error.localizedDescription)
-            Log.write("Paused: \(error.localizedDescription)")
-        } else if !FileManager.default.fileExists(atPath: job.input.path) {
-            // The drive went away mid-run: keep the file queued and wait for the drive.
-            job.state = .waiting
-            let components = job.input.pathComponents
-            let volume = components.count > 2 && components[1] == "Volumes" ? components[2] : "the drive"
-            pause("Waiting for \(volume) to be connected")
-            Log.write("Paused: \(job.input.path) disappeared (drive disconnected?)")
-        } else {
-            job.state = .failed(error.localizedDescription)
-            Log.write("Failed: \(job.input.path) — \(error.localizedDescription)")
+            putBackAndPause(job, error.localizedDescription)
+            return
         }
+        var wasMissing = false
+        if case ConverterError.inputMissing = error { wasMissing = true }
+        if !wasMissing, Drive.name(of: job.input) != nil || job.saveTo.flatMap(Drive.name) != nil {
+            // Reading or writing can fail a moment before macOS notices that the drive was pulled out.
+            try? await Task.sleep(for: .seconds(2))
+            if Task.isCancelled {
+                job.state = .cancelled
+                Log.write("Cancelled: \(job.input.path)")
+                return
+            }
+        }
+        if let drive = Drive.disconnected(for: job.input) {
+            putBackAndPause(job, Self.waiting(for: drive))
+        } else if let reason = missingSaveTo(for: job) {
+            putBackAndPause(job, reason)
+        } else {
+            // The drive is there but the file isn't: it was moved, renamed or deleted, and waiting won't bring it back.
+            let isGone = !FileManager.default.fileExists(atPath: job.input.path)
+            let why = isGone ? ConverterError.inputMissing(job.input).localizedDescription : error.localizedDescription
+            job.state = .failed(why)
+            Log.write("Failed: \(job.input.path) — \(why)")
+        }
+    }
+
+    /// Puts a file back in the queue and pauses, for a problem that isn't the file's own.
+    private func putBackAndPause(_ job: Job, _ reason: String) {
+        job.state = .waiting
+        job.progress = 0
+        pause(reason)
+        Log.write("Paused: \(reason) (at \(job.input.path))")
     }
 
     /// Keeps the Mac from sleeping while files convert (the display may still sleep).

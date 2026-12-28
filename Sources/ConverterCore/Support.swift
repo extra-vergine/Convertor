@@ -24,7 +24,7 @@ public enum ConverterError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .noVideoTrack: return "The file has no video track."
-        case .inputMissing(let url): return "\(url.lastPathComponent) can't be found (is the drive connected?)."
+        case .inputMissing(let url): return "\(url.lastPathComponent) can't be found. Was it moved, renamed or deleted?"
         case .insufficientSpace(let needed, let available):
             let f = ByteCountFormatter()
             return "Not enough free space: needs about \(f.string(fromByteCount: needed)), \(f.string(fromByteCount: available)) free."
