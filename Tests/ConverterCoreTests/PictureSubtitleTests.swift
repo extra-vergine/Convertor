@@ -201,6 +201,21 @@ import Testing
     }
 }
 
+@Suite struct PacketReadingTests {
+    /// Waiting for FFprobe once hung in about 1 of 7 conversions.
+    @Test(.enabled(if: FFmpeg.isAvailable), .timeLimit(.minutes(1))) func neverHangs() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).srt")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try "1\n00:00:01,000 --> 00:00:02,000\nHello\n".write(to: file, atomically: true, encoding: .utf8)
+        for _ in 0..<50 {
+            try await withThrowingTaskGroup(of: Int.self) { group in
+                for _ in 0..<4 { group.addTask { try await FFmpeg.subtitlePackets(in: file).packets[0]?.count ?? 0 } }
+                for try await count in group { #expect(count == 1) }
+            }
+        }
+    }
+}
+
 @Suite struct SubtitleTextTests {
     func piece(_ text: String, x: Double, y: Double) -> RecognisedText {
         RecognisedText(text: text, box: CGRect(x: x, y: y, width: 0.3, height: 0.2))
@@ -224,8 +239,9 @@ import Testing
     }
 
     @Test func writesSubtitles() {
-        let srt = SubtitleText.srt([cue(1, 2), cue(2, 3), cue(4, nil), cue(5, 6), cue(20, nil)],
-                                   texts: ["Same", "Same", "No end", "", "Last"])
+        let cues = SubtitleText.timed([cue(1, 2), cue(2, 3), cue(4, nil), cue(5, 6), cue(20, nil), cue(30, nil)],
+                                      filmEnd: 31.5)
+        let srt = SubtitleText.srt(cues, texts: ["Same", "Same", "No end", "", "Later", "Last"])
         #expect(srt == """
         1
         00:00:01,000 --> 00:00:03,000
@@ -237,6 +253,10 @@ import Testing
 
         3
         00:00:20,000 --> 00:00:26,000
+        Later
+
+        4
+        00:00:30,000 --> 00:00:31,500
         Last
 
         """)
