@@ -118,6 +118,8 @@ final class Job: Identifiable {
     var unsupportedFormat: String?
     /// Something the new file doesn't have, e.g. Dolby Vision. Shown on the row and in Review Originals.
     var warning: String?
+    /// Which subtitles were read from pictures or left out. Shown in the same places.
+    var subtitleNote: String?
     /// Where the original went in Convertor Originals, once moved.
     var originalMovedTo: String?
     /// While Review Originals plays the new file through (0...1).
@@ -131,6 +133,7 @@ final class Job: Identifiable {
         checkFailure = nil
         unsupportedFormat = nil
         warning = nil
+        subtitleNote = nil
         number = nil
     }
 
@@ -559,6 +562,7 @@ final class ConversionQueue {
             if job.saveTo != nil { savedFiles.record(job.output, from: job.input, stamp: job.originalWhenConverted) }
             if report.playedThrough { job.newFileWhenChecked = Originals.Stamp.of(job.output) }
             job.warning = report.dolbyVisionWarning
+            job.subtitleNote = report.subtitleNote
             let size = ByteCountFormatter.string(fromByteCount: report.outputBytes, countStyle: .file)
             let time = Duration.seconds(report.seconds).formatted(.time(pattern: .hourMinuteSecond))
             job.summary = job.preset == .audio
@@ -644,6 +648,7 @@ final class ConversionQueue {
             var originalMovedTo: String?
             var unsupportedFormat: String?
             var warning: String?
+            var subtitleNote: String?
         }
         var entries: [Entry]
         var pauseReason: String?
@@ -675,7 +680,7 @@ final class ConversionQueue {
                                originalWhenConverted: job.originalWhenConverted, expected: job.expected,
                                newFileWhenChecked: job.newFileWhenChecked, checkFailure: job.checkFailure,
                                originalMovedTo: job.originalMovedTo, unsupportedFormat: job.unsupportedFormat,
-                               warning: job.warning)
+                               warning: job.warning, subtitleNote: job.subtitleNote)
         }
         // A pause the user chose stays; a drive or space pause is re-checked on the next launch.
         let saved = Saved(entries: entries, pauseReason: pauseReason == Self.userPause ? pauseReason : nil)
@@ -712,6 +717,7 @@ final class ConversionQueue {
             job.originalMovedTo = entry.originalMovedTo
             job.unsupportedFormat = entry.unsupportedFormat
             job.warning = entry.warning
+            job.subtitleNote = entry.subtitleNote
             return job
         }
         // Files saved before there was a record of them.

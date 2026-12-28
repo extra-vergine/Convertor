@@ -449,6 +449,9 @@ private struct ReviewRow: View {
                     Label(warning, systemImage: "exclamationmark.triangle.fill")
                         .font(.caption).foregroundStyle(.orange)
                 }
+                if let note = row.job.subtitleNote {
+                    Label(note, systemImage: "captions.bubble").font(.caption).foregroundStyle(.secondary)
+                }
             case .needsCheck:
                 Label("Not checked yet", systemImage: "questionmark.circle").font(.caption).foregroundStyle(.orange)
             case .keep(let why):

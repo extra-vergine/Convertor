@@ -226,6 +226,9 @@ struct JobRow: View {
                     if job.live?.isChecking == true {
                         ProgressView("Checking: playing the new file through…", value: job.progress)
                             .font(.caption)
+                    } else if job.live?.isReadingSubtitles == true {
+                        ProgressView("Reading the picture subtitles…", value: job.progress)
+                            .font(.caption)
                     } else {
                         ProgressView(value: job.progress)
                     }
@@ -235,6 +238,9 @@ struct JobRow: View {
                     if let warning = job.warning {
                         Label(warning, systemImage: "exclamationmark.triangle.fill")
                             .font(.caption).foregroundStyle(.orange)
+                    }
+                    if let note = job.subtitleNote {
+                        Label(note, systemImage: "captions.bubble").font(.caption).foregroundStyle(.secondary)
                     }
                     if job.originalMovedTo != nil {
                         Label("Original moved to \(Originals.folderName)", systemImage: "archivebox")

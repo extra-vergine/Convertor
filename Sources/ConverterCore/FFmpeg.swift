@@ -81,23 +81,24 @@ public enum FFmpeg {
 
     private static let textSubtitleCodecs: Set<String> = ["subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"]
 
-    /// Text subtitle tracks inside a file. Image subtitles (PGS, VobSub) can't go into a MOV and
-    /// are reported in `skipped`.
-    static func subtitleTracks(in input: URL) async throws -> (tracks: [Subtitle], skipped: [String]) {
+    /// Subtitle tracks inside a file. Only text can go into a MOV; `others` are mostly pictures (DVD, Blu-ray),
+    /// which `PictureSubtitleReader` turns into text.
+    static func subtitleTracks(in input: URL) async throws -> (text: [Subtitle], others: [PictureSubtitleReader.Track]) {
         guard let ffprobe = tool("ffprobe") else { return ([], []) }
         let json = try await run(ffprobe, ["-v", "error", "-show_streams", "-of", "json", input.path])
         let streams = try JSONDecoder().decode(Probe.self, from: json).streams.filter { $0.codec_type == "subtitle" }
         var tracks: [Subtitle] = []
-        var skipped: [String] = []
+        var others: [PictureSubtitleReader.Track] = []
         for stream in streams {
             let codec = stream.codec_name ?? "unknown"
+            let language = alpha3(stream.tags?["language"])
             if textSubtitleCodecs.contains(codec) {
-                tracks.append(Subtitle(file: input, stream: stream.index, language: alpha3(stream.tags?["language"])))
+                tracks.append(Subtitle(file: input, stream: stream.index, language: language))
             } else {
-                skipped.append(codec)
+                others.append(.init(stream: stream.index, codec: codec, language: language))
             }
         }
-        return (tracks, skipped)
+        return (tracks, others)
     }
 
     /// The older ISO 639-2 codes, which MKV files use and `Locale` doesn't know, and FFmpeg's "sve".
@@ -154,10 +155,12 @@ public enum FFmpeg {
     /// Copies `movie` with subtitles added as soft tracks and with chapters; everything else is stream-copied.
     /// `range` (start, length in seconds) cuts the subtitles to match a trimmed movie. `chapters` must
     /// match it already. `audio` gives the languages and names of the movie's audio tracks, in order.
+    /// Returns the subtitles that were added: those with nothing to say in `range` are left out.
+    @discardableResult
     static func embed(subtitles: [Subtitle], chapters: [SourceInfo.Chapter], in movie: URL, output: URL,
                       range: (start: Double, length: Double)? = nil,
                       audio: [SourceInfo.AudioTrack] = [],
-                      metadata: [(String, String)] = []) async throws {
+                      metadata: [(String, String)] = []) async throws -> [Subtitle] {
         guard let ffmpeg = tool("ffmpeg") else { throw ConverterError.ffmpegMissing("srt") }
         var subtitles = subtitles
         var temporaryFiles: [URL] = []
@@ -177,7 +180,9 @@ public enum FFmpeg {
                                            "-map", subtitle.stream.map { "0:\($0)" } ?? "0:s:0",
                                            "-c:s", "subrip", "-f", "srt", srt.path])
                 let text = try String(contentsOf: srt, encoding: .utf8)
-                try SRT.trim(text, start: range.start, length: range.length).write(to: srt, atomically: true, encoding: .utf8)
+                let kept = SRT.trim(text, start: range.start, length: range.length)
+                guard kept.contains("-->") else { continue } // FFmpeg refuses an empty .srt
+                try kept.write(to: srt, atomically: true, encoding: .utf8)
                 trimmed.append(Subtitle(file: srt, stream: nil, language: subtitle.language))
             }
             subtitles = trimmed
@@ -224,6 +229,7 @@ public enum FFmpeg {
         arguments += ["-strict", "unofficial", "-f", isMOV ? "mov" : "mp4", output.path]
         _ = try await run(ffmpeg, arguments)
         try Task.checkCancellation()
+        return subtitles
     }
 
     /// A temporary MOV of a file macOS can't open (MKV …) for the preview player.
