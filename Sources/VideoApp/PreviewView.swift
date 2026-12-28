@@ -20,6 +20,8 @@ struct PreviewView: View {
     @State private var timeObserver: Any?
     @State private var keyMonitor: Any?
     @State private var loadTask: Task<Void, Never>?
+    /// The original's own tags: kept for every field that stays empty.
+    @State private var originalTags = OutputMetadata()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -128,16 +130,22 @@ struct PreviewView: View {
                     Text("." + job.outputExtension).foregroundStyle(.secondary)
                 }
             }
-            TextField("Title", text: $edits.metadata.title)
-            TextField("Artist / Director", text: $edits.metadata.artist)
+            TextField("Title", text: $edits.metadata.title, prompt: kept(\.title))
+            TextField("Artist / Director", text: $edits.metadata.artist, prompt: kept(\.artist))
             HStack {
-                TextField("Year", text: $edits.metadata.year).frame(width: 140)
-                TextField("Genre", text: $edits.metadata.genre)
+                TextField("Year", text: $edits.metadata.year, prompt: kept(\.year)).frame(width: 140)
+                TextField("Genre", text: $edits.metadata.genre, prompt: kept(\.genre))
             }
-            TextField("Description", text: $edits.metadata.description, axis: .vertical).lineLimit(2...4)
-            TextField("Comment", text: $edits.metadata.comment)
+            TextField("Description", text: $edits.metadata.description, prompt: kept(\.description), axis: .vertical).lineLimit(2...4)
+            TextField("Comment", text: $edits.metadata.comment, prompt: kept(\.comment))
         }
         .formStyle(.columns)
+    }
+
+    /// Shows the original's tag in grey in an empty field.
+    private func kept(_ field: KeyPath<OutputMetadata, String>) -> Text? {
+        let value = originalTags[keyPath: field]
+        return value.isEmpty ? nil : Text(value)
     }
 
     private var applyTitle: String {
@@ -165,6 +173,9 @@ struct PreviewView: View {
         if job.state == .waiting { queue.hold(job, true) }
         installKeys()
         loadTask = Task { await load() }
+        Task {
+            if let info = try? await SourceInfo.read(job.input) { originalTags = info.tags }
+        }
     }
 
     private func load() async {

@@ -77,30 +77,79 @@ public enum FFmpeg {
         return (tracks, skipped)
     }
 
-    /// Converts "en", "de", "eng" … to the three-letter code MOV files use.
+    /// The older ISO 639-2 codes, which MKV files use and `Locale` doesn't know, and FFmpeg's "sve".
+    private static let bibliographicCodes = [
+        "alb": "sqi", "arm": "hye", "baq": "eus", "bur": "mya", "chi": "zho", "cze": "ces", "dut": "nld", "fre": "fra",
+        "geo": "kat", "ger": "deu", "gre": "ell", "ice": "isl", "mac": "mkd", "mao": "mri", "may": "msa", "per": "fas",
+        "rum": "ron", "slo": "slk", "sve": "swe", "tib": "bod", "wel": "cym",
+    ]
+
+    /// Converts "en", "de", "eng", "ger" … to the three-letter code MOV files use.
     static func alpha3(_ code: String?) -> String? {
-        guard let code = code?.lowercased(), code.count == 2 || code.count == 3, code != "und" else { return nil }
+        guard var code = code?.lowercased(), code.count == 2 || code.count == 3, code != "und" else { return nil }
+        code = bibliographicCodes[code] ?? code
         let language = Locale.LanguageCode(code)
         guard language.isISOLanguage else { return nil }
         return language.identifier(.alpha3)
     }
 
-    /// Copies `movie` with the subtitles added as soft tracks (everything else stream-copied).
-    /// `range` (start, length in seconds) cuts the subtitles to match a trimmed movie.
-    static func addSubtitles(_ subtitles: [Subtitle], to movie: URL, output: URL,
-                             range: (start: Double, length: Double)? = nil,
-                             metadata: [(String, String)] = []) async throws {
+    /// Format, streams and chapters of a file as JSON, for `SourceInfo`.
+    static func describe(_ url: URL) async throws -> Data {
+        guard let ffprobe = tool("ffprobe") else { throw ConverterError.ffmpegMissing(url.pathExtension.lowercased()) }
+        return try await run(ffprobe, ["-v", "error", "-show_format", "-show_streams", "-show_chapters",
+                                       "-of", "json", url.path])
+    }
+
+    /// The cover picture in stream `stream`, as it is (JPEG or PNG).
+    static func cover(in input: URL, stream: Int, temporaryFolder: URL) async throws -> Data? {
+        guard let ffmpeg = tool("ffmpeg") else { return nil }
+        // The bundled FFmpeg can't write picture files, but an .mp4 with only a cover holds the same bytes.
+        let file = temporaryFolder.appendingPathComponent(".\(UUID().uuidString).cover.mp4")
+        defer { try? FileManager.default.removeItem(at: file) }
+        _ = try await run(ffmpeg, ["-nostdin", "-hide_banner", "-v", "error", "-y", "-i", input.path,
+                                   "-map", "0:\(stream)", "-c", "copy", "-disposition:v:0", "attached_pic",
+                                   "-map_metadata", "-1", "-map_chapters", "-1", "-f", "mp4", file.path])
+        return coverAtom(in: try Data(contentsOf: file))
+    }
+
+    /// "covr" is followed by a "data" atom: size (4 bytes), "data", type (4), locale (4), then the picture.
+    static func coverAtom(in mp4: Data) -> Data? {
+        guard let covr = mp4.range(of: Data("covr".utf8), options: .backwards) else { return nil }
+        let atom = mp4[covr.upperBound...]
+        guard atom.count > 16, atom.dropFirst(4).prefix(4) == Data("data".utf8) else { return nil }
+        let size = atom.prefix(4).reduce(0) { $0 << 8 | Int($1) }
+        guard size > 16, size <= atom.count else { return nil }
+        return Data(atom.dropFirst(16).prefix(size - 16))
+    }
+
+    /// FFmpeg writes a language into a .mov only under the name in its own QuickTime list, which for these
+    /// isn't the usual one. `Converter.rewriteHeader` sets the others afterwards.
+    private static let quickTimeLanguages = [
+        "deu": "ger", "nld": "dut", "swe": "sve", "ell": "gre", "isl": "ice", "zho": "chi", "sqi": "alb", "mkd": "mac",
+    ]
+
+    /// Copies `movie` with subtitles added as soft tracks and with chapters; everything else is stream-copied.
+    /// `range` (start, length in seconds) cuts the subtitles to match a trimmed movie. `chapters` must
+    /// match it already. `audio` gives the languages and names of the movie's audio tracks, in order.
+    static func embed(subtitles: [Subtitle], chapters: [SourceInfo.Chapter], in movie: URL, output: URL,
+                      range: (start: Double, length: Double)? = nil,
+                      audio: [SourceInfo.AudioTrack] = [],
+                      metadata: [(String, String)] = []) async throws {
         guard let ffmpeg = tool("ffmpeg") else { throw ConverterError.ffmpegMissing("srt") }
         var subtitles = subtitles
-        var trimmedFiles: [URL] = []
-        defer { for file in trimmedFiles { try? FileManager.default.removeItem(at: file) } }
+        var temporaryFiles: [URL] = []
+        defer { for file in temporaryFiles { try? FileManager.default.removeItem(at: file) } }
+        func temporaryFile(_ suffix: String) -> URL {
+            let file = movie.deletingLastPathComponent()
+                .appendingPathComponent(".\(movie.deletingPathExtension().lastPathComponent).\(suffix)")
+            temporaryFiles.append(file)
+            return file
+        }
         if let range {
             // A trimmed movie: every cue is moved and cut to the kept part via a temporary .srt.
             var trimmed: [Subtitle] = []
             for (n, subtitle) in subtitles.enumerated() {
-                let srt = movie.deletingLastPathComponent()
-                    .appendingPathComponent(".\(movie.deletingPathExtension().lastPathComponent).sub\(n).srt")
-                trimmedFiles.append(srt)
+                let srt = temporaryFile("sub\(n).srt")
                 _ = try await run(ffmpeg, ["-nostdin", "-hide_banner", "-v", "error", "-y", "-i", subtitle.file.path,
                                            "-map", subtitle.stream.map { "0:\($0)" } ?? "0:s:0",
                                            "-c:s", "subrip", "-f", "srt", srt.path])
@@ -116,25 +165,39 @@ public enum FFmpeg {
             inputs.append(subtitle.file)
             arguments += ["-i", subtitle.file.path]
         }
+        if !chapters.isEmpty {
+            let file = temporaryFile("chapters.txt")
+            try SourceInfo.ffmetadata(chapters).write(to: file, atomically: true, encoding: .utf8)
+            arguments += ["-f", "ffmetadata", "-i", file.path]
+        }
         arguments += ["-map", "0"]
         for subtitle in subtitles {
             let n = inputs.firstIndex(of: subtitle.file)!
             arguments += ["-map", subtitle.stream.map { "\(n):\($0)" } ?? "\(n):s:0"]
         }
+        // Always said explicitly: otherwise FFmpeg takes the untrimmed chapters of an MKV it gets subtitles from.
+        arguments += ["-map_chapters", chapters.isEmpty ? "-1" : "\(inputs.count)"]
         arguments += ["-c", "copy", "-c:s", "mov_text", "-tag:s", "tx3g"]
+        let ext = output.pathExtension.lowercased()
+        let isMOV = ext != "mp4" && ext != "m4a"
+        func language(_ code: String) -> String { isMOV ? quickTimeLanguages[code] ?? code : code }
         for (i, subtitle) in subtitles.enumerated() {
-            if let language = subtitle.language { arguments += ["-metadata:s:s:\(i)", "language=\(language)"] }
+            if let code = subtitle.language { arguments += ["-metadata:s:s:\(i)", "language=\(language(code))"] }
         }
-        let format = output.pathExtension.lowercased() == "mp4" ? "mp4" : "mov"
+        for (i, track) in audio.enumerated() {
+            if let code = track.language { arguments += ["-metadata:s:a:\(i)", "language=\(language(code))"] }
+            if let name = track.name { arguments += ["-metadata:s:a:\(i)", "title=\(name)"] }
+        }
         arguments += ["-map_metadata", "0"]
-        if format == "mov" {
-            // The tags are written again afterwards with AVFoundation (Converter.rewriteTags),
+        if isMOV {
+            // The tags are written again afterwards with AVFoundation (Converter.rewriteHeader),
             // because FFmpeg stores QuickTime tags in a form Finder and Spotlight don't read.
         } else {
             for (key, value) in metadata { arguments += ["-metadata", "\(key)=\(value)"] }
             arguments += ["-fflags", "+bitexact"]
         }
-        arguments += ["-f", format, output.path]
+        if ext == "m4a" { arguments += ["-brand", "M4A "] }
+        arguments += ["-f", isMOV ? "mov" : "mp4", output.path]
         _ = try await run(ffmpeg, arguments)
         try Task.checkCancellation()
     }
@@ -187,7 +250,7 @@ public enum FFmpeg {
                               "-filter:a:\(n)", "aformat=channel_layouts=7.1|5.1|5.0|quad|stereo|mono"]
             }
         }
-        arguments += ["-sn", "-dn", "-map_metadata", "0", "-f", "mov", output.path]
+        arguments += ["-sn", "-dn", "-map_metadata", "0", "-map_chapters", "-1", "-f", "mov", output.path]
 
         _ = try await run(ffmpeg, arguments)
         try Task.checkCancellation()

@@ -65,6 +65,8 @@ scripts/compare.sh ~/Movies/clip.mp4 20                           # first 20 s w
 3. **Encode** HEVC with `AVAssetWriter`, requiring the hardware encoder (constant quality, BT.709).
 4. **Audio** is copied untouched when the container can hold it; otherwise it is encoded to AAC with
    every channel kept (5.1 stays 5.1). See Help › Audio.
+5. **Chapters, tags, cover and track names** are read from the original with ffprobe (`SourceInfo`). Chapters and
+   subtitles go in with one FFmpeg stream copy after encoding (`FFmpeg.embed`), which rewrites the file.
 
 ## Speed (M5 Ultra, 20 s of 1080p, step 1 test)
 
@@ -81,7 +83,7 @@ used by the app's presets.
 ## Known limits of the prototype
 
 - 8-bit SDR output only; HDR / 10-bit sources are converted to 8-bit.
-- Subtitles and chapters are dropped.
+- Image subtitles (PGS, VobSub) are dropped.
 
 ---
 
