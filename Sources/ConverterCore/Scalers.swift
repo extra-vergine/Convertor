@@ -48,7 +48,7 @@ final class LanczosScaler: FrameScaler {
         self.outputSize = outputSize
         self.crop = crop
         pool = try BufferPool(width: Int(outputSize.width), height: Int(outputSize.height),
-                              pixelFormat: kCVPixelFormatType_32BGRA)
+                              pixelFormat: kCVPixelFormatType_64RGBAHalf) // 8 bits would show bands
     }
 
     func scale(_ buffer: CVPixelBuffer, time: CMTime) async throws -> CVPixelBuffer {
@@ -86,11 +86,11 @@ final class HardwareScaler: FrameScaler {
     private let pool: BufferPool
     private let transfer: PixelTransfer
 
-    init(outputSize: CGSize, crop: CGRect? = nil) throws {
+    init(outputSize: CGSize, crop: CGRect? = nil, range: DynamicRange = .sdr) throws {
         self.outputSize = outputSize
         pool = try BufferPool(width: Int(outputSize.width), height: Int(outputSize.height),
-                              pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
-        transfer = try PixelTransfer(crop: crop)
+                              pixelFormat: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
+        transfer = try PixelTransfer(crop: crop, range: range)
     }
 
     func scale(_ buffer: CVPixelBuffer, time: CMTime) async throws -> CVPixelBuffer {
@@ -178,7 +178,7 @@ final class MLSuperResolutionScaler: FrameScaler {
 
         if resultWidth != Int(outputSize.width) || resultHeight != Int(outputSize.height) {
             finalPool = try BufferPool(width: Int(outputSize.width), height: Int(outputSize.height),
-                                       pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+                                       pixelFormat: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
         } else {
             finalPool = nil
         }

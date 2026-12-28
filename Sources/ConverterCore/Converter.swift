@@ -196,6 +196,10 @@ public struct ConversionReport: Sendable {
     public var expected: OutputCheck.Expected?
     /// The file passed `OutputCheck.streams` and `OutputCheck.playThrough`.
     public var playedThrough = false
+    /// HDR10 and HLG are kept as they are.
+    public var range = DynamicRange.sdr
+    /// The source was Dolby Vision and the output only has its ordinary (`range`) picture.
+    public var lostDolbyVision = false
     public var framesPerSecond: Double { seconds > 0 ? Double(frames) / seconds : 0 }
 }
 
@@ -223,6 +227,10 @@ public final class Converter {
         defer { if let remuxed { try? fileManager.removeItem(at: remuxed) } }
         let ext = input.pathExtension.lowercased()
         let needsRemux = FFmpeg.containers.contains(ext) ? true : !(try await asset.load(.isReadable))
+        // The unpacked copy isn't marked as Dolby Vision any more, so ask FFmpeg about the original,
+        // before spending time on unpacking.
+        var dolbyVision = needsRemux && !options.audioOnly ? try await FFmpeg.dolbyVision(in: input) : nil
+        if let dolbyVision, !dolbyVision.hasOrdinaryPicture { throw DolbyVision.unsupported }
         if needsRemux, let unpacked = options.unpackedSource, fileManager.fileExists(atPath: unpacked.path) {
             remuxed = unpacked
             log("Using the copy unpacked while the previous file encoded")
@@ -271,14 +279,13 @@ public final class Converter {
         guard let videoTrack = try await asset.loadTracks(withMediaType: .video).first else {
             throw ConverterError.noVideoTrack
         }
+        var picture = SourceVideo()
         if let format = try await videoTrack.load(.formatDescriptions).first {
-            let transfer = CMFormatDescriptionGetExtension(
-                format, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String
-            if transfer == (kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String)
-                || transfer == (kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String) {
-                // Converting would flatten HDR to SDR; leave these files alone for now.
-                throw ConverterError.skipped("HDR video isn't supported yet")
-            }
+            let codec = VideoFormat.fourCC(CMFormatDescriptionGetMediaSubType(format))
+            dolbyVision = dolbyVision ?? SourceVideo.dolbyVision(in: format)
+            if let dolbyVision, !dolbyVision.hasOrdinaryPicture { throw DolbyVision.unsupported }
+            guard try await videoTrack.load(.isDecodable) else { throw VideoFormat.unsupported(codec) }
+            picture = try await SourceVideo.inspect(asset: asset, track: videoTrack, format: format, dolbyVision: dolbyVision)
             sourceIsHEVC = CMFormatDescriptionGetMediaSubType(format) == kCMVideoCodecType_HEVC
             // naturalSize already includes the pixel aspect ratio; the decoder delivers the stored size.
             if let fields = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_FieldCount) as? NSNumber {
@@ -334,6 +341,10 @@ public final class Converter {
             // super resolution only goes up, by the same factor in both directions
             kind = .lanczos
         }
+        if kind == .ml && picture.range.isHDR {
+            log("ML super resolution is made for SDR; using the scaler hardware for this HDR movie.")
+            kind = .hardware
+        }
         if pixelAspect != 1 { log(String(format: "Non-square pixels (%.3f:1), output is square-pixel", pixelAspect)) }
 
         let scaler: FrameScaler
@@ -350,7 +361,7 @@ public final class Converter {
         case .lanczos:
             scaler = try LanczosScaler(outputSize: outputSize, crop: crop)
         case .hardware:
-            scaler = try HardwareScaler(outputSize: outputSize, crop: crop)
+            scaler = try HardwareScaler(outputSize: outputSize, crop: crop, range: picture.range)
         case .none:
             scaler = PassthroughScaler(size: sourceSize)
         }
@@ -365,11 +376,15 @@ public final class Converter {
         if let strength = options.denoise, strength > 0 {
             do {
                 filters.append(try TemporalDenoiseFilter(width: Int(sourceSize.width), height: Int(sourceSize.height),
-                                                         strength: Float(strength)))
+                                                         strength: Float(strength), source: picture))
                 log(String(format: "De-noising (strength %.2f)", strength))
             } catch {
                 log("De-noise skipped: \(error.localizedDescription)")
             }
+        }
+        log("Picture: \(picture.range.displayName), \(picture.bitDepth)-bit → \(picture.range.displayName), 10-bit")
+        if let dolbyVision = picture.dolbyVision {
+            log("Dolby Vision profile \(dolbyVision.profile).\(dolbyVision.compatibility): using its \(picture.range.displayName) picture")
         }
         log("Encoder: \(options.encoder == .mediaEngine ? "Media Engine" : "CPU (software)")")
         log("\(Int(sourceSize.width))x\(Int(sourceSize.height)) → \(Int(scaler.outputSize.width))x\(Int(scaler.outputSize.height)) using \(kind.rawValue)")
@@ -385,7 +400,7 @@ public final class Converter {
         let reader = try AVAssetReader(asset: asset)
         reader.timeRange = timeRange
         let videoOutput = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            kCVPixelBufferPixelFormatTypeKey as String: picture.pixelFormat,
             kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
         ])
         videoOutput.alwaysCopiesSampleData = false
@@ -401,10 +416,11 @@ public final class Converter {
         let writer = try AVAssetWriter(outputURL: temporary, fileType: fileType)
         writer.metadata = tags.items(for: fileType)
         var compression: [String: Any] = [
-            AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main_AutoLevel as String,
+            AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main10_AutoLevel as String,
             AVVideoExpectedSourceFrameRateKey: frameRate,
             AVVideoAllowFrameReorderingKey: true,
         ]
+        compression.merge(picture.compressionSettings) { $1 }
         switch options.rateControl {
         case .quality:
             compression[AVVideoQualityKey] = options.quality
@@ -430,11 +446,7 @@ public final class Converter {
                 ? [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder as String: true]
                 : [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: false],
             AVVideoCompressionPropertiesKey: compression,
-            AVVideoColorPropertiesKey: [
-                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
-                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
-                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
-            ],
+            AVVideoColorPropertiesKey: picture.range.writerColor,
         ])
         videoInput.expectsMediaDataInRealTime = false
         videoInput.transform = transform
@@ -502,6 +514,7 @@ public final class Converter {
         let frames: Int
         var expected: OutputCheck.Expected?
         var playedThrough = false
+        var keptDolbyVision = false
         do {
             frames = try await withThrowingTaskGroup(of: Int.self) { group in
                 group.addTask {
@@ -563,11 +576,12 @@ public final class Converter {
             if writer.status != .completed { throw ConverterError.writer(writer.error) }
             log(String(format: "Encoded %d frames in %.1f s (%.0f fps)", frames, Date().timeIntervalSince(encodeStarted),
                        Double(frames) / max(Date().timeIntervalSince(encodeStarted), 0.001)))
-            try await Self.verify(temporary, expectedDuration: timeRange.duration.seconds, frames: frames)
+            try await Self.verify(temporary, expectedDuration: timeRange.duration.seconds, frames: frames, range: picture.range)
             let chapters = source?.chapters(from: timeRange.start.seconds, length: timeRange.duration.seconds) ?? []
             expected = OutputCheck.Expected(seconds: timeRange.duration.seconds, frames: frames,
                                             width: Int(scaler.outputSize.width), height: Int(scaler.outputSize.height),
-                                            audioTracks: audioPairs.count, chapters: source == nil ? nil : chapters.count)
+                                            audioTracks: audioPairs.count, chapters: source == nil ? nil : chapters.count,
+                                            range: picture.range)
             let extrasStarted = Date()
             var subtitlesEmbedded = FFmpeg.isAvailable || !options.includeSubtitles
             func embed(subtitles: Bool) async throws {
@@ -595,6 +609,12 @@ public final class Converter {
                 } else {
                     log("Couldn't add chapters and tags: \(error.localizedDescription)")
                 }
+            }
+            // The file was rewritten just now; make sure it is still marked as HDR.
+            try await Self.verify(temporary, expectedDuration: timeRange.duration.seconds, frames: frames, range: picture.range)
+            if picture.dolbyVision != nil {
+                keptDolbyVision = try await Self.isDolbyVision(temporary)
+                log(keptDolbyVision ? "Dolby Vision kept" : "Dolby Vision left out; the \(picture.range.displayName) picture is kept")
             }
             let extrasSeconds = Date().timeIntervalSince(extrasStarted)
             if extrasSeconds > 1 { log(String(format: "Adding subtitles, chapters and tags took %.1f s", extrasSeconds)) }
@@ -636,7 +656,8 @@ public final class Converter {
         let bytes = (try? fileManager.attributesOfItem(atPath: output.path)[.size] as? Int64) ?? 0
         return ConversionReport(scalerUsed: kind, sourceSize: sourceSize, outputSize: scaler.outputSize,
                                 frames: frames, seconds: Date().timeIntervalSince(started), outputBytes: bytes,
-                                expected: expected, playedThrough: playedThrough)
+                                expected: expected, playedThrough: playedThrough, range: picture.range,
+                                lostDolbyVision: picture.dolbyVision != nil && !keptDolbyVision)
     }
 
     /// Subtitle files next to the movie: "Film.srt", "Film.en.srt", "Film.eng.forced.srt", "Film.de.vtt".
@@ -719,6 +740,7 @@ public final class Converter {
             .appendingPathComponent(".\(movie.deletingPathExtension().lastPathComponent).extras")
             .appendingPathExtension(movie.pathExtension)
         try? FileManager.default.removeItem(at: finished)
+        let picture = try await videoFormat(of: movie)
         do {
             try await FFmpeg.embed(subtitles: subtitles, chapters: chapters, in: movie, output: finished,
                                    range: range.map { ($0.start.seconds, $0.duration.seconds) },
@@ -732,7 +754,8 @@ public final class Converter {
         if !chapters.isEmpty { log("Added \(chapters.count) chapter(s).") }
         if fileType == .mov {
             do {
-                try await rewriteHeader(movie, items: tags.items(for: .mov), audio: audio, subtitles: subtitles)
+                try await rewriteHeader(movie, items: tags.items(for: .mov), audio: audio, subtitles: subtitles,
+                                        picture: picture)
             } catch {
                 log("Couldn't write the tags after adding subtitles or chapters: \(error.localizedDescription)")
             }
@@ -740,9 +763,10 @@ public final class Converter {
     }
 
     /// Replaces a .mov's tags with `items` (also clearing FFmpeg's "encoder" tag), and sets the languages
-    /// FFmpeg has no QuickTime name for. Only a new movie header is written; the picture and sound are not copied.
+    /// FFmpeg has no QuickTime name for. `picture`: the video format before FFmpeg, which leaves the Dolby
+    /// Vision mark out of a .mov; it is put back. Only a new movie header is written; the picture and sound are not copied.
     private static func rewriteHeader(_ url: URL, items: [AVMetadataItem], audio: [SourceInfo.AudioTrack],
-                                      subtitles: [FFmpeg.Subtitle]) async throws {
+                                      subtitles: [FFmpeg.Subtitle], picture: CMFormatDescription?) async throws {
         let movie = AVMutableMovie(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         _ = try await movie.load(.duration)
         movie.metadata = items
@@ -751,6 +775,11 @@ public final class Converter {
         }
         for (track, subtitle) in zip(try await movie.loadTracks(withMediaType: .subtitle), subtitles) {
             if let language = subtitle.language { track.languageCode = language }
+        }
+        if let picture, let track = try await movie.loadTracks(withMediaType: .video).first,
+           let current = try await track.load(.formatDescriptions).first,
+           let restored = try SourceVideo.restoringHDRMarks(from: picture, in: current) {
+            track.replaceFormatDescription(current, with: restored)
         }
         try movie.writeHeader(to: url, fileType: .mov, options: .addMovieHeaderToDestination)
     }
@@ -931,15 +960,28 @@ public final class Converter {
     }
 
     /// Opens the finished file and checks it has video and the full running time.
-    private static func verify(_ url: URL, expectedDuration: Double, frames: Int) async throws {
+    private static func verify(_ url: URL, expectedDuration: Double, frames: Int,
+                               range: DynamicRange) async throws {
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration).seconds
-        let hasVideo = try await !asset.loadTracks(withMediaType: .video).isEmpty
+        let video = try await asset.loadTracks(withMediaType: .video).first
         let tolerance = max(1.0, expectedDuration * 0.01)
-        guard frames > 0, hasVideo, abs(duration - expectedDuration) <= tolerance else {
+        guard frames > 0, let video, abs(duration - expectedDuration) <= tolerance else {
             throw ConverterError.verificationFailed(
                 String(format: "output is %.1fs long, expected %.1fs", duration, expectedDuration))
         }
+        if let format = try await video.load(.formatDescriptions).first {
+            try OutputCheck.checkRange(format, expected: range)
+        }
+    }
+
+    private static func isDolbyVision(_ url: URL) async throws -> Bool {
+        guard let format = try await videoFormat(of: url) else { return false }
+        return SourceVideo.dolbyVision(in: format) != nil
+    }
+
+    private static func videoFormat(of url: URL) async throws -> CMFormatDescription? {
+        try await AVURLAsset(url: url).loadTracks(withMediaType: .video).first?.load(.formatDescriptions).first
     }
 
     private static func waitUntilReady(_ input: AVAssetWriterInput, writer: AVAssetWriter) async throws {

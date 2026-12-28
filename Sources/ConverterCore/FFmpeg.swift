@@ -37,9 +37,32 @@ public enum FFmpeg {
             var codec_name: String?
             var channels: Int?
             var disposition: Disposition?
+            struct SideData: Decodable {
+                var side_data_type: String?
+                var dv_profile: Int?
+                var dv_bl_signal_compatibility_id: Int?
+            }
+            var side_data_list: [SideData]?
             var tags: [String: String]?
         }
         var streams: [Stream]
+
+        var dolbyVision: DolbyVision? {
+            streams.lazy.filter { $0.codec_type == "video" }.flatMap { $0.side_data_list ?? [] }.compactMap { data in
+                data.dv_profile.map { DolbyVision(profile: $0, compatibility: data.dv_bl_signal_compatibility_id ?? 0) }
+            }.first
+        }
+    }
+
+    /// How an MKV (etc.) is marked as Dolby Vision, or nil if it isn't.
+    static func dolbyVision(in input: URL) async throws -> DolbyVision? {
+        guard let ffprobe = tool("ffprobe") else { return nil }
+        let json = try await run(ffprobe, ["-v", "error", "-show_streams", "-of", "json", input.path])
+        return try dolbyVision(json: json)
+    }
+
+    static func dolbyVision(json: Data) throws -> DolbyVision? {
+        try JSONDecoder().decode(Probe.self, from: json).dolbyVision
     }
 
     /// Video codecs that are copied into the MOV and then decoded by AVFoundation.
@@ -197,7 +220,9 @@ public enum FFmpeg {
             arguments += ["-fflags", "+bitexact"]
         }
         if ext == "m4a" { arguments += ["-brand", "M4A "] }
-        arguments += ["-f", isMOV ? "mov" : "mp4", output.path]
+        // "unofficial" keeps the Dolby Vision mark in an .mp4. FFmpeg never writes it into a .mov, so there
+        // Converter.rewriteHeader puts it back.
+        arguments += ["-strict", "unofficial", "-f", isMOV ? "mov" : "mp4", output.path]
         _ = try await run(ffmpeg, arguments)
         try Task.checkCancellation()
     }
@@ -227,12 +252,16 @@ public enum FFmpeg {
         }) else { throw ConverterError.noVideoTrack }
         let videoCodec = video.codec_name ?? "unknown"
         guard videoCodecs.contains(videoCodec) else {
-            throw ConverterError.skipped("\(videoCodec) video isn't supported")
+            throw VideoFormat.unsupported(videoCodec)
         }
 
         var arguments = ["-nostdin", "-hide_banner", "-v", "error", "-y", "-i", input.path,
                          "-map", "0:\(video.index)", "-c:v", "copy"]
         if videoCodec == "hevc" { arguments += ["-tag:v", "hvc1"] }
+        if videoCodec == "hevc", probe.dolbyVision?.hasOrdinaryPicture == true {
+            // Leave out the Dolby Vision layer (NAL types 62 and 63), so only the ordinary picture is decoded.
+            arguments += ["-bsf:v", "filter_units=remove_types=62-63"]
+        }
 
         let audio = probe.streams.filter { $0.codec_type == "audio" }
         for (n, stream) in audio.enumerated() {

@@ -90,7 +90,8 @@ struct HelpView: View {
                 topic("MKV, subtitles and HDR", """
                 MKV, AVI and TS files are unpacked with the built-in FFmpeg; the video is still decoded and encoded on the \
                 Media Engine. Text subtitles inside the file, and .srt/.vtt files with the same name next to it, become \
-                switchable subtitle tracks. HDR movies are skipped for now, so they keep their HDR.
+                switchable subtitle tracks. HDR10 and HLG movies keep their HDR. Dolby Vision is left out \
+                (iPhone movies may keep it), with a warning on the row.
                 """)
                 topic("Audio", AudioInfo.text)
                 topic("Settings (⌘,)", """
