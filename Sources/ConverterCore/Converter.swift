@@ -740,6 +740,7 @@ public final class Converter {
             .appendingPathComponent(".\(movie.deletingPathExtension().lastPathComponent).extras")
             .appendingPathExtension(movie.pathExtension)
         try? FileManager.default.removeItem(at: finished)
+        let picture = try await videoFormat(of: movie)
         do {
             try await FFmpeg.embed(subtitles: subtitles, chapters: chapters, in: movie, output: finished,
                                    range: range.map { ($0.start.seconds, $0.duration.seconds) },
@@ -753,7 +754,8 @@ public final class Converter {
         if !chapters.isEmpty { log("Added \(chapters.count) chapter(s).") }
         if fileType == .mov {
             do {
-                try await rewriteHeader(movie, items: tags.items(for: .mov), audio: audio, subtitles: subtitles)
+                try await rewriteHeader(movie, items: tags.items(for: .mov), audio: audio, subtitles: subtitles,
+                                        picture: picture)
             } catch {
                 log("Couldn't write the tags after adding subtitles or chapters: \(error.localizedDescription)")
             }
@@ -761,9 +763,10 @@ public final class Converter {
     }
 
     /// Replaces a .mov's tags with `items` (also clearing FFmpeg's "encoder" tag), and sets the languages
-    /// FFmpeg has no QuickTime name for. Only a new movie header is written; the picture and sound are not copied.
+    /// FFmpeg has no QuickTime name for. `picture`: the video format before FFmpeg, which leaves the Dolby
+    /// Vision mark out of a .mov; it is put back. Only a new movie header is written; the picture and sound are not copied.
     private static func rewriteHeader(_ url: URL, items: [AVMetadataItem], audio: [SourceInfo.AudioTrack],
-                                      subtitles: [FFmpeg.Subtitle]) async throws {
+                                      subtitles: [FFmpeg.Subtitle], picture: CMFormatDescription?) async throws {
         let movie = AVMutableMovie(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         _ = try await movie.load(.duration)
         movie.metadata = items
@@ -772,6 +775,11 @@ public final class Converter {
         }
         for (track, subtitle) in zip(try await movie.loadTracks(withMediaType: .subtitle), subtitles) {
             if let language = subtitle.language { track.languageCode = language }
+        }
+        if let picture, let track = try await movie.loadTracks(withMediaType: .video).first,
+           let current = try await track.load(.formatDescriptions).first,
+           let restored = try SourceVideo.restoringHDRMarks(from: picture, in: current) {
+            track.replaceFormatDescription(current, with: restored)
         }
         try movie.writeHeader(to: url, fileType: .mov, options: .addMovieHeaderToDestination)
     }
@@ -968,9 +976,12 @@ public final class Converter {
     }
 
     private static func isDolbyVision(_ url: URL) async throws -> Bool {
-        guard let video = try await AVURLAsset(url: url).loadTracks(withMediaType: .video).first,
-              let format = try await video.load(.formatDescriptions).first else { return false }
+        guard let format = try await videoFormat(of: url) else { return false }
         return SourceVideo.dolbyVision(in: format) != nil
+    }
+
+    private static func videoFormat(of url: URL) async throws -> CMFormatDescription? {
+        try await AVURLAsset(url: url).loadTracks(withMediaType: .video).first?.load(.formatDescriptions).first
     }
 
     private static func waitUntilReady(_ input: AVAssetWriterInput, writer: AVAssetWriter) async throws {

@@ -220,7 +220,8 @@ public enum FFmpeg {
             arguments += ["-fflags", "+bitexact"]
         }
         if ext == "m4a" { arguments += ["-brand", "M4A "] }
-        // "unofficial" keeps the Dolby Vision mark of iPhone movies.
+        // "unofficial" keeps the Dolby Vision mark in an .mp4. FFmpeg never writes it into a .mov, so there
+        // Converter.rewriteHeader puts it back.
         arguments += ["-strict", "unofficial", "-f", isMOV ? "mov" : "mp4", output.path]
         _ = try await run(ffmpeg, arguments)
         try Task.checkCancellation()

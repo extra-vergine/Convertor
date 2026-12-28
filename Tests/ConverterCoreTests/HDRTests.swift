@@ -66,6 +66,8 @@ import VideoToolbox
     // P3 mastering display, 1000 nits peak; brightest pixel 1000, brightest average 400 nits.
     static let mastering = Data([0x33, 0xC2, 0x86, 0xC4, 0x1D, 0x4C, 0x0B, 0xB8, 0x84, 0xD0, 0x3E, 0x80,
                                  0x3D, 0x13, 0x40, 0x42, 0x00, 0x98, 0x96, 0x80, 0x00, 0x00, 0x00, 0x01])
+    /// The viewing environment iPhones write: 314 lux, D65.
+    static let ambient = Data([0x00, 0x2F, 0xE9, 0xA0, 0x3D, 0x13, 0x40, 0x42])
     static let light = Data([0x03, 0xE8, 0x01, 0x90])
 
     @Test(arguments: [ScalerKind.hardware, .lanczos, .none], [DynamicRange.sdr, .hdr10, .hlg])
@@ -97,6 +99,18 @@ import VideoToolbox
         if range == .hdr10 {
             #expect(info.masteringDisplay == Self.mastering)
             #expect(info.contentLight == Self.light)
+        }
+
+        if range == .hlg {
+            // Apple's encoder marks HLG as Dolby Vision 8.4, as iPhones do; the FFmpeg step must not lose that.
+            let sourceTrack = try #require(try await AVURLAsset(url: input).loadTracks(withMediaType: .video).first)
+            let source = try #require(try await sourceTrack.load(.formatDescriptions).first)
+            #expect(SourceVideo.dolbyVision(in: source) == DolbyVision(profile: 8, compatibility: 4))
+            #expect(info.dolbyVision == DolbyVision(profile: 8, compatibility: 4))
+            #expect(!report.lostDolbyVision)
+            let key = kCMFormatDescriptionExtension_AmbientViewingEnvironment
+            #expect(CMFormatDescriptionGetExtension(source, extensionKey: key) as? Data == Self.ambient)
+            #expect(CMFormatDescriptionGetExtension(format, extensionKey: key) as? Data == Self.ambient)
         }
 
         // The brightness steps must come out at the same levels: no tone mapping, no range change.
@@ -144,6 +158,9 @@ import VideoToolbox
                 ? kCVImageBufferColorPrimaries_ITU_R_2020 : kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
             CVBufferSetAttachment(buffer, kCVImageBufferYCbCrMatrixKey, range.isHDR
                 ? kCVImageBufferYCbCrMatrix_ITU_R_2020 : kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+            if range == .hlg {
+                CVBufferSetAttachment(buffer, kCVImageBufferAmbientViewingEnvironmentKey, Self.ambient as CFData, .shouldPropagate)
+            }
             while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
             guard adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(n), timescale: 24)) else {
                 throw ConverterError.writer(writer.error)
