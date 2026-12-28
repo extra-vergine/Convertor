@@ -392,18 +392,23 @@ public final class Converter {
             let hint = try await track.load(.formatDescriptions).first
             let passthrough = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: hint)
             let isPCM = hint.map { CMFormatDescriptionGetMediaSubType($0) == kAudioFormatLinearPCM } ?? false
-            if options.audio == .keep && isPCM, let hint,
-               let pair = Self.multichannelAAC(for: track, format: hint, stereoBitrate: options.audioBitrate) {
-                // Uncompressed sound (DTS/TrueHD unpacked by FFmpeg): AAC with every channel kept.
-                reader.add(pair.0)
-                writer.add(pair.1)
-                audioPairs.append(pair)
-            } else if options.audio == .keep && !isPCM && writer.canAdd(passthrough) {
+            if options.audio == .keep && !isPCM && writer.canAdd(passthrough) {
                 let out = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
                 out.alwaysCopiesSampleData = false
                 reader.add(out)
                 writer.add(passthrough)
                 audioPairs.append((out, passthrough))
+            } else if options.audio == .keep, let hint,
+                      let pair = Self.multichannelAAC(for: track, format: hint, stereoBitrate: options.audioBitrate),
+                      writer.canAdd(pair.1) {
+                // Uncompressed sound (DTS/TrueHD unpacked by FFmpeg), or a track this file type can't
+                // hold as it is (AC3 in .mp4 …): AAC with every channel kept, so 5.1 stays 5.1.
+                if !isPCM {
+                    log("An audio track can't be copied into .\(output.pathExtension.lowercased()); encoding it to AAC with all its channels")
+                }
+                reader.add(pair.0)
+                writer.add(pair.1)
+                audioPairs.append(pair)
             } else {
                 let out = AVAssetReaderTrackOutput(track: track, outputSettings: [
                     AVFormatIDKey: kAudioFormatLinearPCM,

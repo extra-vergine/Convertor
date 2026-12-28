@@ -51,7 +51,8 @@ scripts/compare.sh ~/Movies/clip.mp4 20                           # first 20 s w
    - `lanczos`: Core Image Lanczos on the GPU. Used automatically when the source is larger than
      1080p or ML is unavailable.
 3. **Encode** HEVC with `AVAssetWriter`, requiring the hardware encoder (constant quality, BT.709).
-4. **Audio** is copied untouched (re-encoded to AAC only if the container can't hold it).
+4. **Audio** is copied untouched when the container can hold it; otherwise it is encoded to AAC with
+   every channel kept (5.1 stays 5.1). See Help › Audio.
 
 ## Speed (M5 Ultra, 20 s of 1080p, step 1 test)
 
