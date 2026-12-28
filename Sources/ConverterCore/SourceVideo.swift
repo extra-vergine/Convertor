@@ -212,6 +212,8 @@ struct SourceVideo {
             changed = true
         }
         guard changed else { return nil }
+        // A copy of the description as it is in the file. AVFoundation would write that instead of the new one.
+        extensions[kCMFormatDescriptionExtension_VerbatimSampleDescription as String] = nil
         let size = CMVideoFormatDescriptionGetDimensions(format)
         var restored: CMFormatDescription?
         let status = CMVideoFormatDescriptionCreate(
