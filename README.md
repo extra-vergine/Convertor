@@ -67,9 +67,12 @@ scripts/compare.sh ~/Movies/clip.mp4 20                           # first 20 s w
      The model is downloaded by macOS on first use.
    - `lanczos`: Core Image Lanczos on the GPU. Used automatically when the source is larger than
      1080p or ML is unavailable.
-3. **Encode** HEVC with `AVAssetWriter`, requiring the hardware encoder (constant quality, BT.709).
+3. **Encode** HEVC with `AVAssetWriter`, requiring the hardware encoder (constant quality, 10-bit; SDR as
+   BT.709, HDR10 and HLG as BT.2020 with their mastering information).
 4. **Audio** is copied untouched when the container can hold it; otherwise it is encoded to AAC with
    every channel kept (5.1 stays 5.1). See Help › Audio.
+5. **Chapters, tags, cover and track names** are read from the original with ffprobe (`SourceInfo`). Chapters and
+   subtitles go in with one FFmpeg stream copy after encoding (`FFmpeg.embed`), which rewrites the file.
 
 ## Speed (M5 Ultra, 20 s of 1080p, step 1 test)
 
@@ -85,8 +88,9 @@ used by the app's presets.
 
 ## Known limits of the prototype
 
-- 8-bit SDR output only; HDR / 10-bit sources are converted to 8-bit.
-- Subtitles and chapters are dropped.
+- Dolby Vision: the HDR10, HLG or SDR picture inside the file is kept; only iPhone movies (profile 8.4) can
+  stay Dolby Vision. Files with nothing but Dolby Vision (profile 5) are skipped. HDR10+ becomes HDR10.
+- Image subtitles (PGS, VobSub) are dropped.
 
 ---
 

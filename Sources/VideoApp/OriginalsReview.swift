@@ -445,6 +445,10 @@ private struct ReviewRow: View {
             case .ready:
                 Label("Checked: plays through completely", systemImage: "checkmark.seal.fill")
                     .font(.caption).foregroundStyle(.green)
+                if let warning = row.job.warning {
+                    Label(warning, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption).foregroundStyle(.orange)
+                }
             case .needsCheck:
                 Label("Not checked yet", systemImage: "questionmark.circle").font(.caption).foregroundStyle(.orange)
             case .keep(let why):

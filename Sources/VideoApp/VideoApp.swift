@@ -94,6 +94,15 @@ struct ContentView: View {
                     .background(RoundedRectangle(cornerRadius: 8).fill(.orange.opacity(0.15)))
             }
 
+            if let skipped = queue.unsupportedSummary {
+                Label(skipped, systemImage: "exclamationmark.triangle.fill")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(.yellow.opacity(0.2)))
+                    .help("The originals are untouched. The list shows which files.")
+            }
+
             // Always visible, so the window keeps its size and you can watch the hardware idle too.
             MonitorView(job: queue.runningJob, monitor: monitor)
 
@@ -223,6 +232,10 @@ struct JobRow: View {
                 case .done:
                     Text(job.summary + (job.newFileWhenChecked != nil ? " · checked" : ""))
                         .font(.caption).foregroundStyle(.secondary)
+                    if let warning = job.warning {
+                        Label(warning, systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption).foregroundStyle(.orange)
+                    }
                     if job.originalMovedTo != nil {
                         Label("Original moved to \(Originals.folderName)", systemImage: "archivebox")
                             .font(.caption).foregroundStyle(.secondary)
@@ -230,7 +243,12 @@ struct JobRow: View {
                 case .cancelled:
                     Text("Cancelled").font(.caption).foregroundStyle(.secondary)
                 case .skipped(let why):
-                    Text(why).font(.caption).foregroundStyle(.secondary)
+                    if job.unsupportedFormat != nil {
+                        Label(why, systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption).foregroundStyle(.orange).lineLimit(2)
+                    } else {
+                        Text(why).font(.caption).foregroundStyle(.secondary)
+                    }
                 case .failed(let message):
                     Text(message).font(.caption).foregroundStyle(.red).lineLimit(2)
                 }

@@ -110,6 +110,10 @@ final class Job: Identifiable {
     /// The new file's size and date when it passed the full check; nil if it hasn't (yet).
     var newFileWhenChecked: Originals.Stamp?
     var checkFailure: String?
+    /// Set when the file was skipped because of its video format, e.g. "VP9".
+    var unsupportedFormat: String?
+    /// Something the new file doesn't have, e.g. Dolby Vision. Shown on the row and in Review Originals.
+    var warning: String?
     /// Where the original went in Convertor Originals, once moved.
     var originalMovedTo: String?
     /// While Review Originals plays the new file through (0...1).
@@ -121,6 +125,8 @@ final class Job: Identifiable {
         expected = nil
         newFileWhenChecked = nil
         checkFailure = nil
+        unsupportedFormat = nil
+        warning = nil
     }
 
     var removalCandidate: Originals.Candidate {
@@ -235,6 +241,9 @@ final class ConversionQueue {
     var failedCount: Int { jobs.lazy.filter { if case .failed = $0.state { true } else { false } }.count }
     var skippedCount: Int { jobs.lazy.filter { if case .skipped = $0.state { true } else { false } }.count }
 
+    /// "3 files skipped, because … : 2 VP9, 1 VC-1.", or nil.
+    var unsupportedSummary: String? { VideoFormat.skippedSummary(jobs.compactMap(\.unsupportedFormat)) }
+
     init() {
         // Preview and unpacked copies of MKV files left over from a crash.
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -313,6 +322,9 @@ final class ConversionQueue {
         let failed = failedCount
         var body = "\(done) file\(done == 1 ? "" : "s") converted."
         if failed > 0 { body += " \(failed) failed." }
+        if let unsupportedSummary { body += " " + unsupportedSummary }
+        let warnings = jobs.lazy.filter { $0.warning != nil }.count
+        if warnings > 0 { body += " \(warnings) without Dolby Vision, see the list." }
         let reviewable = OriginalsSettings.isOn && jobs.contains { $0.state == .done && $0.originalMovedTo == nil }
         if reviewable { body += " Review the originals when you're ready." }
         Notifier.post(title: "Convertor is finished", body: body, offersReview: reviewable)
@@ -497,17 +509,22 @@ final class ConversionQueue {
             job.state = .done
             job.expected = report.expected
             if report.playedThrough { job.newFileWhenChecked = Originals.Stamp.of(job.output) }
+            job.warning = report.dolbyVisionWarning
             let size = ByteCountFormatter.string(fromByteCount: report.outputBytes, countStyle: .file)
             let time = Duration.seconds(report.seconds).formatted(.time(pattern: .hourMinuteSecond))
             job.summary = job.preset == .audio
                 ? "Audio · \(size) · \(time)"
-                : String(format: "%d×%d · %@ · %@ (%.0f fps)", Int(report.outputSize.width),
-                         Int(report.outputSize.height), size, time, report.framesPerSecond)
+                : String(format: "%d×%d%@ · %@ · %@ (%.0f fps)", Int(report.outputSize.width),
+                         Int(report.outputSize.height), report.range.isHDR ? " \(report.range.displayName)" : "", size, time, report.framesPerSecond)
             Log.write("Done: \(job.output.path) — \(job.summary)")
         } catch is CancellationError {
             job.state = .cancelled
             Log.write("Cancelled: \(job.input.path)")
         } catch ConverterError.skipped(let why) {
+            job.state = .skipped(why.prefix(1).uppercased() + why.dropFirst())
+            Log.write("Skipped (\(why)): \(job.input.path)")
+        } catch ConverterError.unsupported(let format, let why) {
+            job.unsupportedFormat = format
             job.state = .skipped(why.prefix(1).uppercased() + why.dropFirst())
             Log.write("Skipped (\(why)): \(job.input.path)")
         } catch let error as ConverterError {
@@ -568,6 +585,8 @@ final class ConversionQueue {
             var newFileWhenChecked: Originals.Stamp?
             var checkFailure: String?
             var originalMovedTo: String?
+            var unsupportedFormat: String?
+            var warning: String?
         }
         var entries: [Entry]
         var pauseReason: String?
@@ -597,7 +616,8 @@ final class ConversionQueue {
                                edits: job.edits.isEmpty ? nil : job.edits,
                                originalWhenConverted: job.originalWhenConverted, expected: job.expected,
                                newFileWhenChecked: job.newFileWhenChecked, checkFailure: job.checkFailure,
-                               originalMovedTo: job.originalMovedTo)
+                               originalMovedTo: job.originalMovedTo, unsupportedFormat: job.unsupportedFormat,
+                               warning: job.warning)
         }
         // A pause the user chose stays; a drive or space pause is re-checked on the next launch.
         let saved = Saved(entries: entries, pauseReason: pauseReason == Self.userPause ? pauseReason : nil)
@@ -631,6 +651,8 @@ final class ConversionQueue {
             job.newFileWhenChecked = entry.newFileWhenChecked
             job.checkFailure = entry.checkFailure
             job.originalMovedTo = entry.originalMovedTo
+            job.unsupportedFormat = entry.unsupportedFormat
+            job.warning = entry.warning
             return job
         }
         pauseReason = saved.pauseReason

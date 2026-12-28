@@ -9,22 +9,25 @@ public struct TestClipReport: Sendable {
     /// Estimated size of the whole result (of the trimmed part, if trimmed).
     public var estimatedBytes: Int64
     public var outputSize: CGSize
+    /// Set if the whole result will lose its Dolby Vision, like this clip.
+    public var dolbyVisionWarning: String?
 }
 
 extension Converter {
     /// Converts a test clip exactly as the whole movie would be, from `position` (seconds in the original).
-    /// `input` must be a file macOS can read: for an MKV, the copy made by `FFmpeg.makePreview`.
-    public func convertTestClip(input: URL, output: URL, options: ConversionOptions, position: Double,
+    /// `unpacked`: for an MKV (etc.), the copy made by `FFmpeg.makePreview`. It isn't deleted.
+    public func convertTestClip(input: URL, unpacked: URL? = nil, output: URL, options: ConversionOptions, position: Double,
                                 log: @escaping @Sendable (String) -> Void = { _ in },
                                 progress: @escaping @Sendable (ConversionProgress) -> Void = { _ in })
         async throws -> TestClipReport {
-        let asset = AVURLAsset(url: input)
+        let asset = AVURLAsset(url: unpacked ?? input)
         let duration = try await asset.load(.duration)
         let whole = options.keptRange(for: duration)
         let clip = TestClip(position: position, from: whole.start.seconds, to: whole.end.seconds)
 
         var options = options
         options.testClip = clip
+        options.unpackedSource = unpacked
         // Only picture, sound and size matter here.
         options.includeSubtitles = false
         options.metadata = OutputMetadata()
@@ -49,7 +52,7 @@ extension Converter {
         let estimate = TestClip.estimatedBytes(measured, fullSeconds: whole.duration.seconds,
                                                videoBitrate: options.rateControl == .quality ? nil : options.videoBitrate)
         return TestClipReport(clip: clip, clipBytes: report.outputBytes, estimatedBytes: estimate,
-                              outputSize: report.outputSize)
+                              outputSize: report.outputSize, dolbyVisionWarning: report.dolbyVisionWarning)
     }
 
     /// Bytes of compressed picture in part of a file. Nothing is decoded, so this only takes a moment.

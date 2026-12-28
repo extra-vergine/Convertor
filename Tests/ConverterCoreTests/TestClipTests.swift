@@ -63,3 +63,15 @@ import Testing
         #expect(TestClip.estimatedBytes(measured(clipRate: 1, averageRate: 1), fullSeconds: 0) == 0)
     }
 }
+
+@Suite struct DolbyVisionWarningTests {
+    @Test func saysWhichPictureWasKept() {
+        var report = ConversionReport(scalerUsed: .none, sourceSize: .zero, outputSize: .zero, frames: 0,
+                                      seconds: 0, outputBytes: 0)
+        #expect(report.dolbyVisionWarning == nil)
+        report.lostDolbyVision = true
+        #expect(report.dolbyVisionWarning == "Dolby Vision was left out, the standard picture was kept")
+        report.range = .hdr10
+        #expect(report.dolbyVisionWarning == "Dolby Vision was left out, the HDR10 picture was kept")
+    }
+}

@@ -23,7 +23,7 @@
 <li>Press <kbd>⌥I</kbd> (Option-I) to set the <strong>In point</strong> (where the result starts) and <kbd>⌥O</kbd> (Option-O) to set the <strong>Out point</strong> (where it ends).</li>
 <li>The links next to the points jump back to them.</li>
 </ul>
-<p>Subtitles are trimmed to match. Subtitle files that are copied beside the result instead (only when FFmpeg is missing) are not copied for a trimmed movie, because their timing would no longer match.</p>
+<p>Subtitles and chapters are trimmed to match. Subtitle files that are copied beside the result instead (only when FFmpeg is missing) are not copied for a trimmed movie, because their timing would no longer match.</p>
 
 <a name="testclip"></a>
 <h2>Test clip: check the picture and the size first</h2>
@@ -33,7 +33,7 @@
 <li>The player shows the converted clip. Switch between <strong>Original</strong> and <strong>Converted</strong> to compare the same moment.</li>
 </ol>
 <p>Next to the button is the estimated size of the whole result, for example “About 8.2 GB”, with the size of the original below it. Choose another preset and convert again to compare. Your choice is used when you click <strong>Apply</strong>.</p>
-<p>The clip is converted exactly like the whole movie: same size, black-bar removal, filters and sound (subtitles are left out). It is temporary and is deleted when you close the window.</p>
+<p>The clip is converted exactly like the whole movie: same size, HDR, black-bar removal, filters and sound. Subtitles, chapters and tags are left out. If the result will lose its Dolby Vision, you see the warning here already. It is temporary and is deleted when you close the window.</p>
 <div class="note">The size is an estimate. With constant quality, calm scenes need less data than busy ones. Convertor allows for that by looking at how much data the original uses in the clip compared with the whole movie, but the real size can still differ. A test in a typical scene works best. With the ML upscaler, a test clip can take several minutes.</div>
 
 <h2>Preset for one file</h2>
@@ -41,6 +41,7 @@
 
 <h2>Name and tags</h2>
 <p>Give the result its own file name, and a title, artist, year, genre and description. Leave the name empty to keep the automatic one, such as “Film (4K HEVC)”. Characters macOS doesn't allow in file names (<code>/</code> and <code>:</code>) are replaced with “-”.</p>
+<p>The tags of the original are kept. They show in grey, and only what you type replaces them. See <a href="file-types.html#chapters">Chapters, tags and track names</a>.</p>
 
 <h2>Applying</h2>
 <ul>

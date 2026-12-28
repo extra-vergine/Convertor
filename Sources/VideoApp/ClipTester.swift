@@ -36,7 +36,9 @@ final class ClipTester {
             .appendingPathComponent("Convertor/Preview", isDirectory: true)
     }
 
-    func start(movie: URL, choice: PresetChoice, options: ConversionOptions, position: Double, keptSeconds: Double,
+    /// `unpacked`: the copy of an MKV the preview plays, so it isn't unpacked again.
+    func start(movie: URL, unpacked: URL?, choice: PresetChoice, options: ConversionOptions,
+               position: Double, keptSeconds: Double,
                finished: @escaping @MainActor () -> Void) {
         clear()
         state = .running
@@ -46,7 +48,7 @@ final class ClipTester {
         task = Task {
             do {
                 let report = try await Converter().convertTestClip(
-                    input: movie, output: url, options: options, position: position,
+                    input: movie, unpacked: unpacked, output: url, options: options, position: position,
                     log: { Log.write("  " + $0) },
                     progress: { p in Task { @MainActor in self.progress = p.fraction } })
                 guard !Task.isCancelled else {

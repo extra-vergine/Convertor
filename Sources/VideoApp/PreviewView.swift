@@ -27,6 +27,8 @@ struct PreviewView: View {
     @State private var tester = ClipTester()
     /// The player shows the test clip instead of the original.
     @State private var showsConverted = false
+    /// The original's own tags: kept for every field that stays empty.
+    @State private var originalTags = OutputMetadata()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -163,6 +165,9 @@ struct PreviewView: View {
                 Text("About \(ClipTester.size(result.estimatedBytes(keeping: outPoint - inPoint)))").fontWeight(.medium)
                 Text("\(result.title)\(originalSize.map { " · original \($0)" } ?? "")")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                if let warning = result.report.dolbyVisionWarning {
+                    Label(warning, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
+                }
             }
             .help("Estimated size of the whole result. The real size can differ, because some scenes need more data than others.")
         } else {
@@ -182,7 +187,8 @@ struct PreviewView: View {
         var options = choice.preset.options(settings: job.settings, custom: choice.custom)
         options.trimStart = edits.trimStart
         options.trimEnd = edits.trimEnd
-        tester.start(movie: movie, choice: choice, options: options, position: now, keptSeconds: outPoint - inPoint) {
+        tester.start(movie: job.input, unpacked: movie == job.input ? nil : movie, choice: choice, options: options,
+                     position: now, keptSeconds: outPoint - inPoint) {
             show(converted: true)
         }
     }
@@ -218,14 +224,14 @@ struct PreviewView: View {
                     Text("." + choice.outputExtension).foregroundStyle(.secondary)
                 }
             }
-            TextField("Title", text: $edits.metadata.title)
-            TextField("Artist / Director", text: $edits.metadata.artist)
+            TextField("Title", text: $edits.metadata.title, prompt: kept(\.title))
+            TextField("Artist / Director", text: $edits.metadata.artist, prompt: kept(\.artist))
             HStack {
-                TextField("Year", text: $edits.metadata.year).frame(width: 140)
-                TextField("Genre", text: $edits.metadata.genre)
+                TextField("Year", text: $edits.metadata.year, prompt: kept(\.year)).frame(width: 140)
+                TextField("Genre", text: $edits.metadata.genre, prompt: kept(\.genre))
             }
-            TextField("Description", text: $edits.metadata.description, axis: .vertical).lineLimit(2...4)
-            TextField("Comment", text: $edits.metadata.comment)
+            TextField("Description", text: $edits.metadata.description, prompt: kept(\.description), axis: .vertical).lineLimit(2...4)
+            TextField("Comment", text: $edits.metadata.comment, prompt: kept(\.comment))
         }
         .formStyle(.columns)
     }
@@ -235,6 +241,12 @@ struct PreviewView: View {
         let title = choices[index].title
         guard index > 0, title == choices[0].title else { return title }
         return choices[index].name == nil ? "\(title) (current settings)" : "\(title) (as saved now)"
+    }
+
+    /// Shows the original's tag in grey in an empty field.
+    private func kept(_ field: KeyPath<OutputMetadata, String>) -> Text? {
+        let value = originalTags[keyPath: field]
+        return value.isEmpty ? nil : Text(value)
     }
 
     private var applyTitle: String {
@@ -263,6 +275,9 @@ struct PreviewView: View {
         if job.state == .waiting { queue.hold(job, true) }
         installKeys()
         loadTask = Task { await load() }
+        Task {
+            if let info = try? await SourceInfo.read(job.input) { originalTags = info.tags }
+        }
     }
 
     private func load() async {

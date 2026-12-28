@@ -8,6 +8,8 @@ public enum ConverterError: LocalizedError {
     case inputMissing(URL)
     case insufficientSpace(needed: Int64, available: Int64)
     case skipped(String)
+    /// Skipped because of its video format. `format` is short, for counting: "VP9".
+    case unsupported(format: String, why: String)
     case verificationFailed(String)
     case ffmpeg(String)
     case ffmpegMissing(String)
@@ -27,6 +29,7 @@ public enum ConverterError: LocalizedError {
             let f = ByteCountFormatter()
             return "Not enough free space: needs about \(f.string(fromByteCount: needed)), \(f.string(fromByteCount: available)) free."
         case .skipped(let why): return "Skipped: \(why)."
+        case .unsupported(_, let why): return "Skipped: \(why)."
         case .verificationFailed(let why): return "The converted file failed its check: \(why)."
         case .ffmpegMissing(let ext): return "FFmpeg is needed for .\(ext) files and isn't in this build of Convertor. Build it with scripts/mac.sh ffmpeg, rebuild the app, then Retry Failed."
         case .filter(let message): return "Filter problem: \(message)"
@@ -88,9 +91,11 @@ final class BufferPool {
 final class PixelTransfer {
     private let session: VTPixelTransferSession
     private let crop: CGRect?
+    private let range: DynamicRange
 
     /// `crop`: the part of each source frame to use, in pixels from the top left (nil = all of it).
-    init(crop: CGRect? = nil) throws {
+    /// `range`: HDR frames come out as BT.2020 with the same brightness curve, never flattened.
+    init(crop: CGRect? = nil, range: DynamicRange = .sdr) throws {
         var session: VTPixelTransferSession?
         let status = VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &session)
         guard status == noErr, let session else {
@@ -99,7 +104,16 @@ final class PixelTransfer {
         // Cropping works through each frame's clean-aperture tag, which this mode honours.
         VTSessionSetProperty(session, key: kVTPixelTransferPropertyKey_ScalingMode,
                              value: crop == nil ? kVTScalingMode_Normal : kVTScalingMode_CropSourceToCleanAperture)
+        if range.isHDR {
+            VTSessionSetProperty(session, key: kVTPixelTransferPropertyKey_DestinationColorPrimaries,
+                                 value: kCVImageBufferColorPrimaries_ITU_R_2020)
+            VTSessionSetProperty(session, key: kVTPixelTransferPropertyKey_DestinationTransferFunction,
+                                 value: range.transfer)
+            VTSessionSetProperty(session, key: kVTPixelTransferPropertyKey_DestinationYCbCrMatrix,
+                                 value: kCVImageBufferYCbCrMatrix_ITU_R_2020)
+        }
         self.crop = crop
+        self.range = range
         self.session = session
     }
 
@@ -118,6 +132,13 @@ final class PixelTransfer {
         let status = VTPixelTransferSessionTransferImage(session, from: source, to: destination)
         guard status == noErr else { throw ConverterError.videoToolbox("VTPixelTransferSessionTransferImage", status) }
         CVBufferPropagateAttachments(source, destination)
+        if range.isHDR {
+            CVBufferSetAttachment(destination, kCVImageBufferColorPrimariesKey,
+                                  kCVImageBufferColorPrimaries_ITU_R_2020, .shouldPropagate)
+            CVBufferSetAttachment(destination, kCVImageBufferTransferFunctionKey, range.transfer, .shouldPropagate)
+            CVBufferSetAttachment(destination, kCVImageBufferYCbCrMatrixKey,
+                                  kCVImageBufferYCbCrMatrix_ITU_R_2020, .shouldPropagate)
+        }
         // The output is already cropped; don't let the tag reach the file.
         if crop != nil { CVBufferRemoveAttachment(destination, kCVImageBufferCleanApertureKey) }
     }
