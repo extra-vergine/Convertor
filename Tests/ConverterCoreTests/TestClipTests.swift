@@ -1,4 +1,6 @@
+@preconcurrency import AVFoundation
 import CoreMedia
+import Foundation
 import Testing
 @testable import ConverterCore
 
@@ -73,5 +75,45 @@ import Testing
         #expect(report.dolbyVisionWarning == "Dolby Vision was left out, the standard picture was kept")
         report.range = .hdr10
         #expect(report.dolbyVisionWarning == "Dolby Vision was left out, the HDR10 picture was kept")
+    }
+}
+
+/// Converts a test clip of a generated movie for real.
+@Suite(.serialized) struct TestClipConversionTests {
+    @Test func convertsOnlyTheClip() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let short = folder.appendingPathComponent("short.mov"), input = folder.appendingPathComponent("in.mov")
+        let output = folder.appendingPathComponent("out.mov")
+        try await HDRConversionTests.makeMovie(short, range: .sdr)
+        try await Self.loop(short, times: 80, to: input)
+        let movieSeconds = try await AVURLAsset(url: input).load(.duration).seconds
+        #expect(abs(movieSeconds - 40) < 0.2)
+
+        var options = ConversionOptions()
+        options.cropBlackBars = false
+        let report = try await Converter().convertTestClip(input: input, output: output, options: options, position: 5)
+
+        #expect(FileManager.default.fileExists(atPath: output.path))
+        #expect(abs(report.clip.start - 5) < 0.01)
+        #expect(abs(report.clip.seconds - TestClip.length) < 0.01)
+        let clipSeconds = try await AVURLAsset(url: output).load(.duration).seconds
+        #expect(abs(clipSeconds - report.clip.seconds) <= 0.2)
+        #expect(report.clipBytes > 0)
+        #expect(report.estimatedBytes > 0)
+    }
+
+    /// Repeats a movie without encoding it again, to get one longer than a test clip.
+    private static func loop(_ movie: URL, times: Int, to output: URL) async throws {
+        let asset = AVURLAsset(url: movie)
+        let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
+        let range = try await track.load(.timeRange)
+        let composition = AVMutableComposition()
+        let looped = try #require(composition.addMutableTrack(withMediaType: .video,
+                                                              preferredTrackID: kCMPersistentTrackID_Invalid))
+        for _ in 0..<times { try looped.insertTimeRange(range, of: track, at: composition.duration) }
+        let export = try #require(AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough))
+        try await export.export(to: output, as: .mov)
     }
 }
