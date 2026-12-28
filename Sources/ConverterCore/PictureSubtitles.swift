@@ -431,15 +431,22 @@ enum SubtitleText {
         return text
     }
 
-    /// Subtitles as an .srt. `texts` belong to `cues` one to one; those without text are left out.
+    /// Puts the subtitles in order and gives each an end: one without stays for up to 6 seconds, and none
+    /// runs into the next or past `filmEnd`.
+    static func timed(_ cues: [PictureCue], filmEnd: Double) -> [PictureCue] {
+        var cues = cues.sorted { $0.start < $1.start }
+        for i in cues.indices {
+            let next = i + 1 < cues.count ? cues[i + 1].start : filmEnd
+            cues[i].end = min(cues[i].end ?? cues[i].start + 6, next, filmEnd)
+        }
+        return cues
+    }
+
+    /// Subtitles from `timed` as an .srt. `texts` belong to `cues` one to one; those without text are left out.
     static func srt(_ cues: [PictureCue], texts: [String]) -> String {
         var lines: [(start: Double, end: Double, text: String)] = []
-        let all = zip(cues, texts).sorted { $0.0.start < $1.0.start }
-        for (i, (cue, text)) in all.enumerated() where !text.isEmpty {
-            // One without an end stays for up to 6 seconds; none runs into the next.
-            var end = cue.end ?? cue.start + 6
-            if i + 1 < all.count { end = min(end, all[i + 1].0.start) }
-            guard cue.start >= 0, end > cue.start + 0.01 else { continue }
+        for (cue, text) in zip(cues, texts) where !text.isEmpty {
+            guard let end = cue.end, cue.start >= 0, end > cue.start + 0.01 else { continue }
             // Fades and moves are stored as several pictures of the same words.
             if let last = lines.last, last.text == text, cue.start - last.end < 0.1 {
                 lines[lines.count - 1].end = end

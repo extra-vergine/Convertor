@@ -38,8 +38,8 @@ enum PictureSubtitleReader {
         guard !tracks.isEmpty else { return result }
         let dump = try await FFmpeg.subtitlePackets(in: input)
         let films = tracks.map { track in
-            dump.cues(stream: track.stream, codec: track.codec).filter {
-                $0.start < range.upperBound && ($0.end ?? $0.start + 6) > range.lowerBound
+            SubtitleText.timed(dump.cues(stream: track.stream, codec: track.codec), filmEnd: range.upperBound).filter {
+                $0.start < range.upperBound && ($0.end ?? 0) > range.lowerBound
             }
         }
         let total = max(films.reduce(0) { $0 + $1.count }, 1)
@@ -213,6 +213,9 @@ extension FFmpeg {
         process.standardError = FileHandle.nullDevice
         let output = Pipe()
         process.standardOutput = output
+        // Not waitUntilExit(): on a background thread it sometimes misses the end and waits forever.
+        let ended = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in ended.signal() }
         try process.run()
         return try await withTaskCancellationHandler {
             let parser = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<PacketDumpParser, Error>) in
@@ -228,7 +231,7 @@ extension FFmpeg {
                         continuation.resume(throwing: error)
                         return
                     }
-                    process.waitUntilExit()
+                    ended.wait()
                     if process.terminationStatus == 0 {
                         continuation.resume(returning: parser)
                     } else {
