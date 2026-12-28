@@ -1,0 +1,65 @@
+import CoreMedia
+import Testing
+@testable import ConverterCore
+
+@Suite struct TestClipTests {
+    @Test func startsAtThePosition() {
+        #expect(TestClip(position: 600, from: 0, to: 7200) == TestClip(start: 600, seconds: 30))
+    }
+
+    @Test func theVeryStartMeansTheMiddle() {
+        #expect(TestClip(position: 0, from: 0, to: 7200) == TestClip(start: 3585, seconds: 30))
+        #expect(TestClip(position: 100, from: 100, to: 200) == TestClip(start: 135, seconds: 30))
+    }
+
+    @Test func staysInsideTheKeptPart() {
+        #expect(TestClip(position: 7195, from: 0, to: 7200) == TestClip(start: 7170, seconds: 30))
+        #expect(TestClip(position: 20, from: 100, to: 200) == TestClip(start: 135, seconds: 30))
+    }
+
+    @Test func shortMoviesAreConvertedWhole() {
+        #expect(TestClip(position: 8, from: 0, to: 12) == TestClip(start: 0, seconds: 12))
+    }
+
+    @Test func optionsConvertOnlyTheClip() {
+        var options = ConversionOptions()
+        options.trimStart = 100
+        options.trimEnd = 200
+        options.testClip = TestClip(start: 135, seconds: 30)
+        let movie = CMTime(seconds: 7200, preferredTimescale: 600)
+        #expect(options.timeRange(for: movie).start.seconds == 135)
+        #expect(options.timeRange(for: movie).duration.seconds == 30)
+        #expect(options.keptRange(for: movie).duration.seconds == 100)
+    }
+}
+
+@Suite struct TestClipEstimateTests {
+    private func measured(clipRate: Double, averageRate: Double) -> TestClip.Measured {
+        TestClip.Measured(videoBytes: 30_000_000, otherBytes: 3_000_000, clipSeconds: 30,
+                          sourceClipRate: clipRate, sourceAverageRate: averageRate)
+    }
+
+    @Test func anAverageClipScalesWithTheLength() {
+        #expect(TestClip.estimatedBytes(measured(clipRate: 500, averageRate: 500), fullSeconds: 3000) == 3_300_000_000)
+    }
+
+    @Test func aBusyClipCountsForLess() {
+        // Twice as busy as the rest: half the picture data, the same sound.
+        #expect(TestClip.estimatedBytes(measured(clipRate: 1000, averageRate: 500), fullSeconds: 3000) == 1_800_000_000)
+    }
+
+    @Test func aBlackClipIsLimited() {
+        #expect(TestClip.estimatedBytes(measured(clipRate: 1, averageRate: 500), fullSeconds: 3000) == 12_300_000_000)
+    }
+
+    @Test func aChosenBitRateDecidesTheSize() {
+        let bytes = TestClip.estimatedBytes(measured(clipRate: 1000, averageRate: 500), fullSeconds: 3000,
+                                            videoBitrate: 8_000_000)
+        #expect(bytes == 3_300_000_000)
+    }
+
+    @Test func unknownRatesStillGiveAnEstimate() {
+        #expect(TestClip.estimatedBytes(measured(clipRate: 0, averageRate: 0), fullSeconds: 30) == 33_000_000)
+        #expect(TestClip.estimatedBytes(measured(clipRate: 1, averageRate: 1), fullSeconds: 0) == 0)
+    }
+}

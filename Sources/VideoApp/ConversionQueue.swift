@@ -87,10 +87,9 @@ final class Job: Identifiable {
 
     let id: UUID
     let input: URL
-    let preset: Preset
+    /// The preset, with the Custom settings at the time the file was added. Can be changed in the Preview window.
+    var choice: PresetChoice
     let settings: EngineSettings
-    /// The Custom settings at the time the file was added (nil for the fixed presets).
-    let custom: CustomSettings?
     var state: State = .waiting
     var progress: Double = 0
     var live: ConversionProgress?
@@ -131,19 +130,16 @@ final class Job: Identifiable {
                             alreadyMoved: originalMovedTo != nil)
     }
 
+    var preset: Preset { choice.preset }
+    var custom: CustomSettings? { choice.custom }
+
     var outputFolder: URL {
         custom?.outputFolder.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? input.deletingLastPathComponent()
     }
 
-    var outputExtension: String { preset == .audio ? "m4a" : custom?.container.rawValue ?? "mov" }
-
-    /// "Film (4K HEVC)": always the same, so a re-run finds an earlier result and skips the file.
-    var defaultOutputName: String {
-        "\(input.deletingPathExtension().lastPathComponent) (\(custom?.fileSuffix ?? preset.fileSuffix))"
-    }
-
     var output: URL {
-        outputFolder.appendingPathComponent(edits.cleanName ?? defaultOutputName).appendingPathExtension(outputExtension)
+        outputFolder.appendingPathComponent(edits.cleanName ?? choice.defaultOutputName(for: input))
+            .appendingPathExtension(choice.outputExtension)
     }
 
     var options: ConversionOptions {
@@ -158,12 +154,11 @@ final class Job: Identifiable {
 
     var isFinished: Bool { state != .waiting && state != .running }
 
-    init(id: UUID = UUID(), input: URL, preset: Preset, settings: EngineSettings, custom: CustomSettings? = nil) {
+    init(id: UUID = UUID(), input: URL, choice: PresetChoice, settings: EngineSettings) {
         self.id = id
         self.input = input
-        self.preset = preset
+        self.choice = choice
         self.settings = settings
-        self.custom = preset == .custom ? (custom ?? CustomSettings.current) : nil
     }
 
     func cancel() {
@@ -266,19 +261,18 @@ final class ConversionQueue {
 
     /// Adds files, and every movie inside dropped folders (scanned in the background).
     func add(_ urls: [URL]) {
-        let preset = preset
+        let choice = PresetChoice(preset, name: CustomPresets.shared.activeName)
         let settings = EngineSettings.current
-        let custom = preset == .custom ? CustomSettings.current : nil
         isScanning = true
         Task.detached(priority: .userInitiated) {
             let files = urls.flatMap { Self.movies(in: $0) }
             await MainActor.run {
                 let known = Set(self.jobs.filter { $0.state != .cancelled }.map(\.output.path))
-                let new = files.map { Job(input: $0, preset: preset, settings: settings, custom: custom) }
+                let new = files.map { Job(input: $0, choice: choice, settings: settings) }
                     .filter { !known.contains($0.output.path) }
                 self.jobs.append(contentsOf: new)
                 self.isScanning = false
-                if !new.isEmpty { Log.write("Added \(new.count) file(s) as \(preset.title).") }
+                if !new.isEmpty { Log.write("Added \(new.count) file(s) as \(choice.title).") }
                 self.save()
                 self.runNext()
             }
@@ -353,8 +347,9 @@ final class ConversionQueue {
     }
 
     /// Applies edits from the Preview window. A running file starts over; a finished one is queued again.
-    func apply(_ edits: JobEdits, to job: Job) {
+    func apply(_ edits: JobEdits, choice: PresetChoice, to job: Job) {
         job.edits = edits
+        job.choice = choice
         switch job.state {
         case .running:
             job.restartAfterCancel = true
@@ -566,6 +561,7 @@ final class ConversionQueue {
             var message: String?
             var summary: String?
             var custom: CustomSettings?
+            var presetName: String?
             var edits: JobEdits?
             var originalWhenConverted: Originals.Stamp?
             var expected: OutputCheck.Expected?
@@ -597,7 +593,8 @@ final class ConversionQueue {
             return Saved.Entry(id: job.id, input: job.input.path, preset: job.preset,
                                encoder: job.settings.encoder.rawValue, scaler: job.settings.scaler.rawValue,
                                state: state, message: message, summary: job.summary.isEmpty ? nil : job.summary,
-                               custom: job.custom, edits: job.edits.isEmpty ? nil : job.edits,
+                               custom: job.custom, presetName: job.choice.name,
+                               edits: job.edits.isEmpty ? nil : job.edits,
                                originalWhenConverted: job.originalWhenConverted, expected: job.expected,
                                newFileWhenChecked: job.newFileWhenChecked, checkFailure: job.checkFailure,
                                originalMovedTo: job.originalMovedTo)
@@ -617,8 +614,9 @@ final class ConversionQueue {
         jobs = saved.entries.map { entry in
             let settings = EngineSettings(encoder: EncoderKind(rawValue: entry.encoder) ?? .mediaEngine,
                                           scaler: ScalerKind(rawValue: entry.scaler) ?? .hardware)
-            let job = Job(id: entry.id, input: URL(fileURLWithPath: entry.input), preset: entry.preset,
-                          settings: settings, custom: entry.custom)
+            let job = Job(id: entry.id, input: URL(fileURLWithPath: entry.input),
+                          choice: PresetChoice(entry.preset, custom: entry.custom, name: entry.presetName),
+                          settings: settings)
             switch entry.state {
             case "done": job.state = .done; job.progress = 1
             case "cancelled": job.state = .cancelled

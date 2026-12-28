@@ -4,7 +4,7 @@ import ConverterCore
 import SwiftUI
 
 /// Drops down over the main window for one file: play and scrub through it, set In (I) and Out (O)
-/// to trim, and choose the output's file name and tags. Nothing changes until Apply.
+/// to trim, convert a test clip, and choose the preset, file name and tags. Nothing changes until Apply.
 struct PreviewView: View {
     let job: Job
     @Environment(ConversionQueue.self) private var queue
@@ -20,6 +20,13 @@ struct PreviewView: View {
     @State private var timeObserver: Any?
     @State private var keyMonitor: Any?
     @State private var loadTask: Task<Void, Never>?
+    /// What the player opens: the original, or an unpacked copy of an MKV.
+    @State private var movie: URL?
+    @State private var choices: [PresetChoice] = []
+    @State private var choiceIndex = 0
+    @State private var tester = ClipTester()
+    /// The player shows the test clip instead of the original.
+    @State private var showsConverted = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -51,14 +58,14 @@ struct PreviewView: View {
                 Button(applyTitle) {
                     var final = edits
                     final.name = nameText.isEmpty ? nil : nameText
-                    queue.apply(final, to: job)
+                    queue.apply(final, choice: choice, to: job)
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
             }
         }
         .padding(20)
-        .frame(width: 600)
+        .frame(width: 640)
         .onAppear(perform: open)
         .onDisappear(perform: close)
     }
@@ -118,14 +125,97 @@ struct PreviewView: View {
         if let start = edits.trimStart, start >= now { edits.trimStart = nil }
     }
 
+    // MARK: Test clip
+
+    private var choice: PresetChoice { choices.indices.contains(choiceIndex) ? choices[choiceIndex] : job.choice }
+
+    private var testRow: some View {
+        HStack(spacing: 8) {
+            switch tester.state {
+            case .running:
+                ProgressView(value: tester.progress)
+                Button("Stop") { tester.clear() }
+            case .idle, .done, .failed:
+                Button("Convert 30 Seconds") { startTest() }
+                    .disabled(player == nil || choice.preset == .audio)
+                    .help("Converts 30 seconds from the current position, or from the middle if you haven't moved")
+                testStatus
+            }
+            Spacer(minLength: 0)
+            if tester.result != nil {
+                Picker("Show", selection: Binding(get: { showsConverted }, set: { show(converted: $0) })) {
+                    Text("Original").tag(false)
+                    Text("Converted").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .help("Compare the same moment before and after")
+            }
+        }
+    }
+
+    @ViewBuilder private var testStatus: some View {
+        if case .failed(let message) = tester.state {
+            Text(message).font(.caption).foregroundStyle(.red).lineLimit(2)
+        } else if let result = tester.result {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("About \(ClipTester.size(result.estimatedBytes(keeping: outPoint - inPoint)))").fontWeight(.medium)
+                Text("\(result.title)\(originalSize.map { " · original \($0)" } ?? "")")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            .help("Estimated size of the whole result. The real size can differ, because some scenes need more data than others.")
+        } else {
+            Text("Check the picture and estimate the size first").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var originalSize: String? {
+        guard edits.trimStart == nil, edits.trimEnd == nil,
+              let bytes = try? job.input.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return nil }
+        return ClipTester.size(Int64(bytes))
+    }
+
+    private func startTest() {
+        guard let movie else { return }
+        if showsConverted { show(converted: false) }
+        var options = choice.preset.options(settings: job.settings, custom: choice.custom)
+        options.trimStart = edits.trimStart
+        options.trimEnd = edits.trimEnd
+        tester.start(movie: movie, choice: choice, options: options, position: now, keptSeconds: outPoint - inPoint) {
+            show(converted: true)
+        }
+    }
+
+    /// Where the player's zero is in the original.
+    private var playerOffset: Double { showsConverted ? tester.result?.report.clip.start ?? 0 : 0 }
+
+    /// Switches the player between the original and the test clip, staying at the same moment.
+    private func show(converted: Bool) {
+        guard let player, let movie, let result = tester.result, converted != showsConverted else { return }
+        let clip = result.report.clip
+        let isPlaying = player.rate != 0
+        let isInClip = now >= clip.start && now < clip.start + clip.seconds
+        let position = converted && !isInClip ? clip.start : now
+        player.pause()
+        showsConverted = converted
+        player.replaceCurrentItem(with: AVPlayerItem(url: converted ? result.url : movie))
+        seek(to: position)
+        if isPlaying { player.play() }
+    }
+
     // MARK: Output
 
     private var outputForm: some View {
         Form {
+            Picker("Preset", selection: $choiceIndex) {
+                ForEach(choices.indices, id: \.self) { index in Text(choiceTitle(index)).tag(index) }
+            }
+            LabeledContent("Test") { testRow }
             LabeledContent("File name") {
                 HStack(spacing: 4) {
-                    TextField("", text: $nameText, prompt: Text(job.defaultOutputName))
-                    Text("." + job.outputExtension).foregroundStyle(.secondary)
+                    TextField("", text: $nameText, prompt: Text(choice.defaultOutputName(for: job.input)))
+                    Text("." + choice.outputExtension).foregroundStyle(.secondary)
                 }
             }
             TextField("Title", text: $edits.metadata.title)
@@ -138,6 +228,13 @@ struct PreviewView: View {
             TextField("Comment", text: $edits.metadata.comment)
         }
         .formStyle(.columns)
+    }
+
+    /// Two entries can both be Custom: the file's own settings, and the ones in the main window now.
+    private func choiceTitle(_ index: Int) -> String {
+        let title = choices[index].title
+        guard index > 0, title == choices[0].title else { return title }
+        return choices[index].name == nil ? "\(title) (current settings)" : "\(title) (as saved now)"
     }
 
     private var applyTitle: String {
@@ -162,6 +259,7 @@ struct PreviewView: View {
     private func open() {
         edits = job.edits
         nameText = job.edits.name ?? ""
+        choices = PresetChoice.all(startingWith: job.choice)
         if job.state == .waiting { queue.hold(job, true) }
         installKeys()
         loadTask = Task { await load() }
@@ -175,8 +273,7 @@ struct PreviewView: View {
                 return
             }
             status = "Preparing the preview…"
-            let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("Convertor/Preview", isDirectory: true)
+            let folder = ClipTester.folder
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let copy = folder.appendingPathComponent(UUID().uuidString + ".mov")
             previewCopy = copy
@@ -195,10 +292,11 @@ struct PreviewView: View {
             return
         }
         duration = seconds
+        movie = url
         let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(value: 1, timescale: 30), queue: .main) { time in
-            MainActor.assumeIsolated { now = time.seconds.isFinite ? time.seconds : 0 }
+            MainActor.assumeIsolated { now = (time.seconds.isFinite ? time.seconds : 0) + playerOffset }
         }
         self.player = player
         if let start = edits.trimStart { seek(to: start) }
@@ -210,13 +308,20 @@ struct PreviewView: View {
         if let timeObserver { player?.removeTimeObserver(timeObserver) }
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         player = nil
+        tester.clear()
         if let previewCopy { try? FileManager.default.removeItem(at: previewCopy) }
         if job.isHeld { queue.hold(job, false) }
     }
 
     private func seek(to seconds: Double) {
+        // Moving out of the test clip goes back to the original.
+        if showsConverted, let clip = tester.result?.report.clip,
+           seconds < clip.start || seconds > clip.start + clip.seconds {
+            now = seconds
+            return show(converted: false)
+        }
         now = seconds
-        player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        player?.seek(to: CMTime(seconds: seconds - playerOffset, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     /// ⌥I and ⌥O set the points, unless you're typing in a text field.

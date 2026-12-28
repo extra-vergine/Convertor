@@ -20,6 +20,11 @@ original, e.g. `Holiday (4K HEVC).mov`. Files run one after another.
 - **HEVC, 4K**: upscales to fit 3840×2160 (scaler hardware by default), encodes on the Media Engine.
 - **HEVC, same size**: encodes on the Media Engine without resizing.
 
+- **Custom**: every option, and your own presets saved under a name (`CustomPresets`, `NamedPresets`).
+
+**Test clip**: Convert 30 Seconds in a file's preview converts a temporary clip with the chosen preset, compares it with
+the original in the player and estimates the size of the whole result (`Converter.convertTestClip`, `TestClip`).
+
 **Settings (⌘,)** choose the hardware: encode on the Media Engine or the CPU, and upscale on the
 GPU (Lanczos), the fixed-function scaler hardware, or Apple's ML model. While a file converts, a
 monitor shows speed, time left, GPU load and the app's CPU use. macOS doesn't expose Media Engine
