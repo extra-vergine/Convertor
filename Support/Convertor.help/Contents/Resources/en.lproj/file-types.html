@@ -34,8 +34,17 @@
 <ul>
 <li>Text subtitles inside the file (SRT, ASS/SSA, WebVTT, MP4 text) become switchable subtitle tracks in the result, in both .mov and .mp4.</li>
 <li>.srt and .vtt files next to the movie with the same name are added too: “Film.srt”, “Film.en.srt”, “Film.eng.forced.srt”, “Film.de.vtt”. A language code in the name becomes the track's language.</li>
-<li>Image subtitles (PGS from Blu-ray, VobSub from DVD) can't be stored as text tracks and are left out. The log lists them: “Left out image subtitles a .mov can't hold: hdmv_pgs_subtitle”.</li>
+<li>Picture subtitles (VobSub from DVD, PGS from Blu-ray) are small images, not text. Convertor reads them with the text recognition built into macOS, on this Mac, and stores the text as a normal switchable track. See <a href="#picture-subtitles">Picture subtitles</a>.</li>
 <li>Subtitles are turned off with <strong>Keep subtitles</strong> in <a href="custom.html#custom-subtitles">Custom</a>.</li>
+</ul>
+
+<a name="picture-subtitles"></a>
+<h3>Picture subtitles from DVD and Blu-ray</h3>
+<ul>
+<li>They are read while the film converts. If the film is done first, the row shows “Reading the picture subtitles…” for the rest.</li>
+<li>The finished row says which languages were read: “Subtitles read from pictures (English, German), may have small errors”. A letter can be wrong now and then, mostly in italics and unusual fonts.</li>
+<li>Italics and the place on the screen are not kept; the player shows the text at the bottom.</li>
+<li>If a language can't be read on this Mac, or too many lines can't, that track is left out and the row says “Subtitles left out (…)”. The original keeps its subtitles.</li>
 </ul>
 
 <a name="chapters"></a>

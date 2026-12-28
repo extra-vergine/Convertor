@@ -127,6 +127,8 @@ public struct ConversionProgress: Sendable {
     public var secondsLeft: Double?
     /// True while the finished file is being played through (`ConversionOptions.playThroughCheck`).
     public var isChecking = false
+    /// True while the finished film waits for its picture subtitles to be read.
+    public var isReadingSubtitles = false
 }
 
 public struct ConversionOptions: Sendable {
@@ -215,6 +217,8 @@ public struct ConversionReport: Sendable {
         let picture = range.isHDR ? "the \(range.displayName) picture" : "the standard picture"
         return "Dolby Vision was left out, \(picture) was kept"
     }
+    /// Which subtitles were read from pictures, and which were left out. nil if neither.
+    public var subtitleNote: String?
     public var framesPerSecond: Double { seconds > 0 ? Double(frames) / seconds : 0 }
 }
 
@@ -523,6 +527,20 @@ public final class Converter {
             }
         }
 
+        // Picture subtitles (DVD, Blu-ray) are read while the film is encoded.
+        var pictureTracks: [PictureSubtitleReader.Track] = []
+        if options.includeSubtitles {
+            do {
+                pictureTracks = try await FFmpeg.subtitleTracks(in: input).others
+            } catch {
+                log("Couldn't look for picture subtitles: \(error.localizedDescription)")
+            }
+        }
+        let pictureJob = pictureTracks.isEmpty ? nil : PictureSubtitleJob(
+            tracks: pictureTracks, in: input,
+            range: timeRange.start.seconds...max(timeRange.end.seconds, timeRange.start.seconds), log: log)
+        defer { pictureJob?.cleanUp() }
+
         // MARK: Run
         let encodeStarted = Date()
         guard reader.startReading() else { throw ConverterError.reader(reader.error) }
@@ -535,6 +553,7 @@ public final class Converter {
         var expected: OutputCheck.Expected?
         var playedThrough = false
         var keptDolbyVision = false
+        var subtitleNote: String?
         do {
             frames = try await withThrowingTaskGroup(of: Int.self) { group in
                 group.addTask {
@@ -602,10 +621,24 @@ public final class Converter {
                                             width: Int(scaler.outputSize.width), height: Int(scaler.outputSize.height),
                                             audioTracks: audioPairs.count, chapters: source == nil ? nil : chapters.count,
                                             range: picture.range)
+            var pictures = PictureSubtitleReader.Result()
+            if let pictureJob {
+                do {
+                    pictures = try await pictureJob.result { fraction in
+                        progress(ConversionProgress(fraction: fraction, frames: frames, fps: 0, secondsLeft: nil,
+                                                    isReadingSubtitles: true))
+                    }
+                } catch {
+                    try Task.checkCancellation()
+                    log("Couldn't read the picture subtitles: \(error.localizedDescription)")
+                    pictures.leftOut = pictureTracks.map { PictureSubtitleReader.name($0.language) }
+                }
+            }
             let extrasStarted = Date()
             var subtitlesEmbedded = FFmpeg.isAvailable || !options.includeSubtitles
             func embed(subtitles: Bool) async throws {
-                try await Self.embedExtras(subtitlesFrom: subtitles ? input : nil, chapters: chapters, audio: trackInfo,
+                try await Self.embedExtras(subtitlesFrom: subtitles ? input : nil, pictures: pictures.subtitles,
+                                           chapters: chapters, audio: trackInfo,
                                            tags: tags, in: temporary, fileType: fileType,
                                            range: options.isTrimmed ? timeRange : nil, log: log)
             }
@@ -630,6 +663,10 @@ public final class Converter {
                     log("Couldn't add chapters and tags: \(error.localizedDescription)")
                 }
             }
+            let readLanguages = pictures.subtitles.sorted { $0.key < $1.key }
+                .map { PictureSubtitleReader.name($0.value.language) }
+            subtitleNote = PictureSubtitleReader.note(read: subtitlesEmbedded ? readLanguages : [],
+                                                      leftOut: pictures.leftOut + (subtitlesEmbedded ? [] : readLanguages))
             // The file was rewritten just now; make sure it is still marked as HDR.
             try await Self.verify(temporary, expectedDuration: timeRange.duration.seconds, frames: frames, range: picture.range)
             if picture.dolbyVision != nil {
@@ -677,7 +714,8 @@ public final class Converter {
         return ConversionReport(scalerUsed: kind, sourceSize: sourceSize, outputSize: scaler.outputSize,
                                 frames: frames, seconds: Date().timeIntervalSince(started), outputBytes: bytes,
                                 expected: expected, playedThrough: playedThrough, range: picture.range,
-                                lostDolbyVision: picture.dolbyVision != nil && !keptDolbyVision)
+                                lostDolbyVision: picture.dolbyVision != nil && !keptDolbyVision,
+                                subtitleNote: subtitleNote)
     }
 
     /// Subtitle files next to the movie: "Film.srt", "Film.en.srt", "Film.eng.forced.srt", "Film.de.vtt".
@@ -733,11 +771,12 @@ public final class Converter {
     }
 
     /// Puts into the finished movie what AVAssetWriter can't: chapters, and subtitles from inside the source
-    /// (MKV text tracks) and from .srt/.vtt files beside it, as switchable tracks. Without FFmpeg,
-    /// .srt/.vtt files are copied next to the output instead. FFmpeg copies the file for this, so it is left
-    /// as it is when there is nothing to add. `range` shifts the subtitles to match a trimmed movie;
+    /// (MKV text tracks), from `pictures` (read from picture tracks, by stream) and from .srt/.vtt files beside it,
+    /// as switchable tracks. Without FFmpeg, .srt/.vtt files are copied next to the output instead.
+    /// FFmpeg copies the file for this, so it is left as it is when there is nothing to add. `range` shifts the subtitles to match a trimmed movie;
     /// `chapters` must match it already.
-    private static func embedExtras(subtitlesFrom input: URL?, chapters: [SourceInfo.Chapter],
+    private static func embedExtras(subtitlesFrom input: URL?, pictures: [Int: FFmpeg.Subtitle] = [:],
+                                    chapters: [SourceInfo.Chapter],
                                     audio: [SourceInfo.AudioTrack], tags: OutputTags, in movie: URL,
                                     fileType: AVFileType, range: CMTimeRange?, log: (String) -> Void) async throws {
         let sidecars = input.map { sidecarSubtitles(for: $0) } ?? []
@@ -747,11 +786,10 @@ public final class Converter {
         }
         var subtitles = sidecars
         if let input {
-            let (inside, skipped) = try await FFmpeg.subtitleTracks(in: input)
-            if !skipped.isEmpty {
-                log("Left out image subtitles a .mov can't hold: \(skipped.joined(separator: ", "))")
-            }
-            subtitles = inside + sidecars
+            // In the same order as in the original.
+            var inside = pictures
+            for track in try await FFmpeg.subtitleTracks(in: input).text { inside[track.stream ?? -1] = track }
+            subtitles = inside.sorted { $0.key < $1.key }.map(\.value) + sidecars
         }
         // AVAssetWriter has already written the track names into a .mov, but can't into an .mp4.
         let namesMissing = fileType == .mp4 && audio.contains { $0.name != nil }
@@ -762,9 +800,9 @@ public final class Converter {
         try? FileManager.default.removeItem(at: finished)
         let picture = try await videoFormat(of: movie)
         do {
-            try await FFmpeg.embed(subtitles: subtitles, chapters: chapters, in: movie, output: finished,
-                                   range: range.map { ($0.start.seconds, $0.duration.seconds) },
-                                   audio: audio, metadata: tags.ffmpegPairs)
+            subtitles = try await FFmpeg.embed(subtitles: subtitles, chapters: chapters, in: movie, output: finished,
+                                               range: range.map { ($0.start.seconds, $0.duration.seconds) },
+                                               audio: audio, metadata: tags.ffmpegPairs)
             _ = try FileManager.default.replaceItemAt(movie, withItemAt: finished)
         } catch {
             try? FileManager.default.removeItem(at: finished)

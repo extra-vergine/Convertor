@@ -75,6 +75,8 @@ scripts/compare.sh ~/Movies/clip.mp4 20                           # first 20 s w
    every channel kept (5.1 stays 5.1). See Help › Audio.
 5. **Chapters, tags, cover and track names** are read from the original with ffprobe (`SourceInfo`). Chapters and
    subtitles go in with one FFmpeg stream copy after encoding (`FFmpeg.embed`), which rewrites the file.
+6. **Picture subtitles** (VobSub, PGS) are taken out with ffprobe, decoded in Swift (`PictureSubtitles.swift`) and read
+   by Vision (`PictureSubtitleReader.swift`) while the film encodes, then added like any other text subtitle.
 
 ## Speed (M5 Ultra, 20 s of 1080p, step 1 test)
 
@@ -92,7 +94,8 @@ used by the app's presets.
 
 - Dolby Vision: the HDR10, HLG or SDR picture inside the file is kept; only iPhone movies (profile 8.4) can
   stay Dolby Vision. Files with nothing but Dolby Vision (profile 5) are skipped. HDR10+ becomes HDR10.
-- Image subtitles (PGS, VobSub) are dropped.
+- Picture subtitles (PGS, VobSub) are read with macOS text recognition, so a letter can be wrong now and then, and
+  their position and italics are lost. DVB picture subtitles, and languages Vision can't read, are dropped.
 
 ---
 
