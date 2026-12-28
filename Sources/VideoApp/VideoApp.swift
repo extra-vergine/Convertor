@@ -284,7 +284,7 @@ struct JobRow: View {
             let start = PreviewView.clock(job.edits.trimStart ?? 0)
             parts.append("\(start)–\(job.edits.trimEnd.map(PreviewView.clock) ?? "end")")
         }
-        if job.edits.cleanName != nil { parts.append("→ " + job.output.lastPathComponent) }
+        if job.edits.cleanName != nil || job.number != nil { parts.append("→ " + job.output.lastPathComponent) }
         if !job.edits.metadata.isEmpty { parts.append("tags") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

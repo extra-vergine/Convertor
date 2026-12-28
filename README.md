@@ -16,6 +16,8 @@ CLAUDE.md and docs/RELEASE.md.
 
 Drop videos on the window (or click Choose…), pick a preset, and the result lands next to the
 original, e.g. `Holiday (4K HEVC).mov`. Files run one after another.
+Custom's **Save to** puts results in another folder and recreates the dropped folders there; a different film
+with the same name gets a number (`Alien (4K HEVC) 2.mov`).
 
 - **HEVC, 4K**: upscales to fit 3840×2160 (scaler hardware by default), encodes on the Media Engine.
 - **HEVC, same size**: encodes on the Media Engine without resizing.
