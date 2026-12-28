@@ -193,6 +193,36 @@ struct SourceVideo {
             ? DolbyVision(profile: 5, compatibility: 0) : nil
     }
 
+    /// `format` with the Dolby Vision mark and the viewing environment (the room's brightness, from iPhones)
+    /// that `original` has and `format` doesn't. nil if nothing is missing.
+    static func restoringHDRMarks(from original: CMFormatDescription,
+                                  in format: CMFormatDescription) throws -> CMFormatDescription? {
+        var extensions = CMFormatDescriptionGetExtensions(format) as? [String: Any] ?? [:]
+        var changed = false
+        let originalAtoms = atoms(original)
+        var atoms = atoms(format)
+        for key in ["dvvC", "dvcC"] where atoms[key] == nil {
+            if let record = originalAtoms[key] { atoms[key] = record; changed = true }
+        }
+        extensions[kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms as String] = atoms
+        let ambient = kCMFormatDescriptionExtension_AmbientViewingEnvironment
+        if extensions[ambient as String] == nil,
+           let value = CMFormatDescriptionGetExtension(original, extensionKey: ambient) {
+            extensions[ambient as String] = value
+            changed = true
+        }
+        guard changed else { return nil }
+        // A copy of the description as it is in the file. AVFoundation would write that instead of the new one.
+        extensions[kCMFormatDescriptionExtension_VerbatimSampleDescription as String] = nil
+        let size = CMVideoFormatDescriptionGetDimensions(format)
+        var restored: CMFormatDescription?
+        let status = CMVideoFormatDescriptionCreate(
+            allocator: nil, codecType: CMFormatDescriptionGetMediaSubType(format), width: size.width,
+            height: size.height, extensions: extensions as CFDictionary, formatDescriptionOut: &restored)
+        guard status == noErr else { throw ConverterError.videoToolbox("CMVideoFormatDescriptionCreate", status) }
+        return restored
+    }
+
     static func bitDepth(codec: FourCharCode, atoms: [String: Any]) -> Int {
         switch VideoFormat.fourCC(codec) {
         case "hvc1", "hev1", "dvh1", "dvhe":
