@@ -82,9 +82,13 @@ final class DecombFilter: FrameFilter {
             throw ConverterError.filter("couldn't encode GPU work")
         }
         encoder.setComputePipelineState(pipeline)
-        // Luma (8-bit) and interleaved chroma (2 × 8-bit) planes; chroma lines alternate fields too.
+        // Luma and interleaved chroma planes, 8 or 10 bits (10 are stored in the top of 16); chroma lines
+        // alternate fields too.
+        let is8Bit = CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        let planes: [(Int, MTLPixelFormat, Float)] = is8Bit
+            ? [(0, .r8Unorm, 0.0025), (1, .rg8Unorm, 0.0015)] : [(0, .r16Unorm, 0.0025), (1, .rg16Unorm, 0.0015)]
         var textures: [CVMetalTexture] = [] // keep alive until the GPU is done
-        for (plane, format, threshold) in [(0, MTLPixelFormat.r8Unorm, Float(0.0025)), (1, .rg8Unorm, Float(0.0015))] {
+        for (plane, format, threshold) in planes {
             guard let input = texture(buffer, plane: plane, format: format),
                   let result = texture(output, plane: plane, format: format),
                   let inputTexture = CVMetalTextureGetTexture(input),
@@ -139,7 +143,7 @@ final class TemporalDenoiseFilter: FrameFilter {
     private var cursor = 0
     private var first = true
 
-    init(width: Int, height: Int, strength: Float) throws {
+    init(width: Int, height: Int, strength: Float, source: SourceVideo) throws {
         guard VTTemporalNoiseFilterConfiguration.isSupported else {
             throw ConverterError.filter("this Mac doesn't support Apple's noise filter")
         }
@@ -151,9 +155,19 @@ final class TemporalDenoiseFilter: FrameFilter {
             throw ConverterError.filter("\(width)x\(height) is outside the noise filter's range "
                                         + "(\(minimum.width)x\(minimum.height) to \(maximum.width)x\(maximum.height))")
         }
+        var pixelFormat = kCVPixelFormatType_Lossless_420YpCbCr8BiPlanarVideoRange
+        if source.bitDepth > 8 {
+            let tenBit = [kCVPixelFormatType_Lossless_420YpCbCr10PackedBiPlanarVideoRange,
+                          kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange]
+                .first { VTTemporalNoiseFilterConfiguration.supportedSourcePixelFormats.contains($0) }
+            if let tenBit {
+                pixelFormat = tenBit
+            } else if source.range.isHDR {
+                throw ConverterError.filter("this Mac's noise filter can't keep HDR")
+            }
+        }
         guard let configuration = VTTemporalNoiseFilterConfiguration(
-            frameWidth: width, frameHeight: height,
-            sourcePixelFormat: kCVPixelFormatType_Lossless_420YpCbCr8BiPlanarVideoRange) else {
+            frameWidth: width, frameHeight: height, sourcePixelFormat: pixelFormat) else {
             throw ConverterError.filter("noise filter configuration was refused")
         }
         self.strength = strength
@@ -167,7 +181,7 @@ final class TemporalDenoiseFilter: FrameFilter {
         resultAttributes[kCVPixelBufferWidthKey as String] = width
         resultAttributes[kCVPixelBufferHeightKey as String] = height
         resultPool = try BufferPool(attributes: resultAttributes)
-        transfer = try PixelTransfer()
+        transfer = try PixelTransfer(range: source.range)
         try processor.startSession(configuration: configuration)
     }
 

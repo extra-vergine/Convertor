@@ -37,6 +37,7 @@
 <tr><td>Interlaced video: de-combing</td><td class="wrap">The file is interlaced and is repaired. See <a href="custom.html#decomb">De-comb</a>.</td></tr>
 <tr><td>Non-square pixels (…:1), output is square-pixel</td><td class="wrap">A DVD or TV source with stretched pixels; the result has the correct shape.</td></tr>
 <tr><td>1920x1080 → 3840x2160 using hardware</td><td class="wrap">Source size, result size and the scaler used: hardware, lanczos (GPU), ml, or none.</td></tr>
+<tr><td>Picture: HDR10, 10-bit → HDR10, 10-bit</td><td class="wrap">The kind of picture in the source and in the result: SDR, HDR10 or HLG. See <a href="file-types.html#hdr">HDR</a>.</td></tr>
 <tr><td>Rate: constant quality 65</td><td class="wrap">The quality or bit rate used. See <a href="custom.html#rate">Rate control</a>.</td></tr>
 <tr><td>Encoded 172800 frames in 2400.0 s (72 fps)</td><td class="wrap">The video is done.</td></tr>
 <tr><td>Added 3 subtitle track(s).</td><td class="wrap">Subtitles were put into the result.</td></tr>
@@ -48,7 +49,8 @@
 <tr><th>Log line</th><th>Meaning</th></tr>
 <tr><td>An audio track can't be copied into .mp4; encoding it to AAC with all its channels</td><td class="wrap">Expected for some tracks in .mp4. Surround is kept. See <a href="audio.html">Audio</a>.</td></tr>
 <tr><td>Left out image subtitles a .mov can't hold: …</td><td class="wrap">Blu-ray (PGS) or DVD (VobSub) subtitles can't be stored as text. See <a href="file-types.html#subtitles">Subtitles</a>.</td></tr>
-<tr><td>De-noise skipped: …</td><td class="wrap">This Mac's noise filter can't handle the movie's size. Converted without de-noise.</td></tr>
+<tr><td>Dolby Vision left out; the HDR10 picture is kept</td><td class="wrap">The result is a normal HDR10 or HLG movie. See <a href="file-types.html#hdr">HDR</a>.</td></tr>
+<tr><td>De-noise skipped: …</td><td class="wrap">This Mac's noise filter can't handle the movie's size, or can't keep its HDR. Converted without de-noise.</td></tr>
 <tr><td>ML super resolution unavailable: … Falling back to Lanczos.</td><td class="wrap">ML can't be used for this file (for example a source larger than 1080p). The GPU upscaler is used instead.</td></tr>
 <tr><td>Couldn't add subtitles (…); copying subtitle files instead.</td><td class="wrap">The subtitles couldn't be put inside; .srt/.vtt files next to the movie are copied next to the result.</td></tr>
 <tr><td>Unpacking ahead failed (will unpack when its turn comes)</td><td class="wrap">Harmless: the file is unpacked normally later.</td></tr>

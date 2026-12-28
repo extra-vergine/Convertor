@@ -16,13 +16,17 @@ public enum OutputCheck {
         public var width: Int
         public var height: Int
         public var audioTracks: Int
+        /// nil in results saved before HDR was supported.
+        public var range: DynamicRange?
 
-        public init(seconds: Double, frames: Int, width: Int, height: Int, audioTracks: Int) {
+        public init(seconds: Double, frames: Int, width: Int, height: Int, audioTracks: Int,
+                    range: DynamicRange? = nil) {
             self.seconds = seconds
             self.frames = frames
             self.width = width
             self.height = height
             self.audioTracks = audioTracks
+            self.range = range
         }
     }
 
@@ -42,10 +46,20 @@ public enum OutputCheck {
             guard Int(size.width) == expected.width, Int(size.height) == expected.height else {
                 throw failure("the picture is \(size.width)×\(size.height), expected \(expected.width)×\(expected.height)")
             }
+            if let range = expected.range { try checkRange(format, expected: range) }
         }
         let audio = try await asset.loadTracks(withMediaType: .audio).count
         guard audio == expected.audioTracks else {
             throw failure("it has \(audio) audio track\(audio == 1 ? "" : "s"), expected \(expected.audioTracks)")
+        }
+    }
+
+    /// HDR that lost its mark would look grey and washed out, so such a file must never pass.
+    static func checkRange(_ format: CMFormatDescription, expected: DynamicRange) throws {
+        let found = DynamicRange(transfer: CMFormatDescriptionGetExtension(
+            format, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String)
+        guard found == expected else {
+            throw failure("the picture is \(found.displayName), expected \(expected.displayName)")
         }
     }
 
@@ -64,7 +78,7 @@ public enum OutputCheck {
         let audioTracks = try await asset.loadTracks(withMediaType: .audio)
         let reader = try AVAssetReader(asset: asset)
         let video = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
             kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
         ])
         video.alwaysCopiesSampleData = false
