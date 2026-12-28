@@ -70,11 +70,13 @@ struct HelpView: View {
                 topic("Presets", """
                 HEVC, 4K upscales to fit 3840×2160. HEVC, same size keeps the size and usually makes a much smaller file. \
                 Audio only saves the sound as .m4a. Custom has every detail: size up to 8K, quality or bit rate (VBR/CBR), \
-                file type, audio, de-noise, de-comb, subtitles, black-bar removal and the output folder.
+                file type, audio, de-noise, de-comb, subtitles, black-bar removal and the output folder. \
+                Save As… in Custom keeps settings under a name of your own.
                 """)
-                topic("Preview, trim, name and tags", """
+                topic("Preview, test clip, trim, name and tags", """
                 Click the play button on a row (or double-click it). Scrub through the movie, press ⌥I to set the In point \
                 and ⌥O to set the Out point, and give the result its own file name, title, artist, year, genre and description. \
+                Convert 30 Seconds makes a temporary test clip to compare with the original, and estimates the size of the whole result. \
                 A waiting file waits while the window is open; a file that is converting starts over when you apply.
                 """)
                 topic("The queue", """

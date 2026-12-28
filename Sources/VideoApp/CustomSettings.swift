@@ -91,6 +91,18 @@ struct CustomSettings: Codable, Equatable {
     /// nil writes the result next to the original.
     var outputFolder: String?
 
+    /// With the defaults written out, to compare settings: an option never touched equals its default.
+    var filledIn: CustomSettings {
+        var copy = self
+        copy.rateControl = rateControl
+        copy.videoBitrate = videoBitrate
+        copy.deinterlace = deinterlace
+        copy.denoise = denoise
+        copy.audioBitrate = audioBitrate
+        copy.removesBlackBars = removesBlackBars
+        return copy
+    }
+
     /// Goes into the file name, e.g. "Film (1080p HEVC).mp4".
     var fileSuffix: String { size == .original ? "HEVC" : "\(size.shortName) HEVC" }
 
@@ -133,10 +145,18 @@ struct CustomSettingsView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var settings = CustomSettings.current
     @State private var showsAudioInfo = false
+    @State private var presets = CustomPresets.shared
+    /// The saved preset the settings on screen came from.
+    @State private var presetName: String? = CustomPresets.shared.saved[CustomPresets.shared.name] == nil
+        ? nil : CustomPresets.shared.name
+    @State private var isNaming = false
+    @State private var isDeleting = false
+    @State private var newName = ""
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
+                Section { presetRow }
                 Picker("Size", selection: $settings.size) {
                     ForEach(CustomSettings.Size.allCases) { Text($0.title).tag($0) }
                 }
@@ -243,14 +263,59 @@ struct CustomSettingsView: View {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Use These Settings") {
-                    CustomSettings.current = settings
+                    presets.use(settings, name: presetName)
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
             }
             .padding([.horizontal, .bottom], 20)
         }
-        .frame(width: 540, height: 640)
+        .frame(width: 540, height: 700)
+        .alert("Save as Preset", isPresented: $isNaming) {
+            TextField("Name", text: $newName)
+            Button("Save") {
+                if let name = presets.save(settings, as: newName) { presetName = name }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("A preset that already has this name is replaced.")
+        }
+        .confirmationDialog("Delete the preset “\(presetName ?? "")”?", isPresented: $isDeleting) {
+            Button("Delete", role: .destructive) {
+                if let presetName { presets.remove(presetName) }
+                presetName = nil
+            }
+        } message: {
+            Text("Files already in the queue keep its settings.")
+        }
+    }
+
+    /// The user's own presets: pick one to load it, save what's on screen, or delete.
+    private var presetRow: some View {
+        LabeledContent("Your presets") {
+            HStack {
+                Picker("Your presets", selection: Binding(get: { presetName }, set: { load($0) })) {
+                    Text(presets.saved.all.isEmpty ? "None yet" : "None").tag(String?.none)
+                    ForEach(presets.saved.names, id: \.self) { name in
+                        Text(name == presetName && !presets.matches(name, settings) ? "\(name) (changed)" : name)
+                            .tag(String?.some(name))
+                    }
+                }
+                .labelsHidden()
+                .disabled(presets.saved.all.isEmpty)
+                Button("Save As…") {
+                    newName = presetName ?? ""
+                    isNaming = true
+                }
+                .help("Save the settings below under a name")
+                Button("Delete…") { isDeleting = true }.disabled(presetName == nil)
+            }
+        }
+    }
+
+    private func load(_ name: String?) {
+        if let saved = presets.saved[name] { settings = saved }
+        presetName = name
     }
 
     /// Typical HEVC rates for good-looking film at each size.

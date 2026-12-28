@@ -160,6 +160,8 @@ public struct ConversionOptions: Sendable {
     /// Keep only this part of the source (seconds from the start). nil = from the beginning / to the end.
     public var trimStart: Double?
     public var trimEnd: Double?
+    /// Convert only this part of what trimming keeps (`Converter.convertTestClip`).
+    public var testClip: TestClip?
     /// Title, artist etc. written into the output.
     public var metadata = OutputMetadata()
     /// Also check the streams and play the finished file through once (`OutputCheck`) before it gets its
@@ -171,8 +173,16 @@ public struct ConversionOptions: Sendable {
 
     public var isTrimmed: Bool { (trimStart ?? 0) > 0 || trimEnd != nil }
 
-    /// The part of a source of length `duration` to convert: trim first, then `maxSeconds`.
+    /// The part of a source of length `duration` to convert: `keptRange`, or only the test clip in it.
     func timeRange(for duration: CMTime) -> CMTimeRange {
+        let kept = keptRange(for: duration)
+        guard let testClip else { return kept }
+        return kept.intersection(CMTimeRange(start: CMTime(seconds: testClip.start, preferredTimescale: 600),
+                                             duration: CMTime(seconds: testClip.seconds, preferredTimescale: 600)))
+    }
+
+    /// What is left after trimming: trim first, then `maxSeconds`.
+    func keptRange(for duration: CMTime) -> CMTimeRange {
         let total = duration.seconds
         let start = min(max(trimStart ?? 0, 0), max(total - 0.1, 0))
         var end = min(trimEnd ?? total, total)
@@ -200,6 +210,11 @@ public struct ConversionReport: Sendable {
     public var range = DynamicRange.sdr
     /// The source was Dolby Vision and the output only has its ordinary (`range`) picture.
     public var lostDolbyVision = false
+    public var dolbyVisionWarning: String? {
+        guard lostDolbyVision else { return nil }
+        let picture = range.isHDR ? "the \(range.displayName) picture" : "the standard picture"
+        return "Dolby Vision was left out, \(picture) was kept"
+    }
     public var framesPerSecond: Double { seconds > 0 ? Double(frames) / seconds : 0 }
 }
 
@@ -232,7 +247,8 @@ public final class Converter {
         var dolbyVision = needsRemux && !options.audioOnly ? try await FFmpeg.dolbyVision(in: input) : nil
         if let dolbyVision, !dolbyVision.hasOrdinaryPicture { throw DolbyVision.unsupported }
         if needsRemux, let unpacked = options.unpackedSource, fileManager.fileExists(atPath: unpacked.path) {
-            remuxed = unpacked
+            // The preview still plays its copy after a test clip.
+            if options.testClip == nil { remuxed = unpacked }
             log("Using the copy unpacked while the previous file encoded")
             asset = AVURLAsset(url: unpacked)
             guard try await asset.load(.isReadable) else {
@@ -268,8 +284,9 @@ public final class Converter {
                 throw ConverterError.skipped("macOS can't read the video in this file")
             }
         }
-        // Chapters, tags and track names come from the original, also when it was unpacked.
-        let source = await Self.readSource(input, log: log)
+        // Chapters, tags and track names come from the original, also when it was unpacked. A test clip goes
+        // without: a cover picture, for example, would make the estimated size far too big.
+        let source = options.testClip == nil ? await Self.readSource(input, log: log) : nil
         let cover = await Self.readCover(source, of: input, log: log)
         let tags = OutputTags(edited: options.metadata, source: source, cover: cover)
         if options.audioOnly {
@@ -318,7 +335,9 @@ public final class Converter {
         var crop: CGRect?
         if options.cropBlackBars {
             log("Looking for black bars…")
-            crop = try await BlackBars.detect(asset: asset, sourceSize: sourceSize, timeRange: timeRange)
+            // A test clip looks at the whole movie too, so it is cropped exactly like the final file.
+            crop = try await BlackBars.detect(asset: asset, sourceSize: sourceSize,
+                                              timeRange: options.keptRange(for: duration))
             if let crop {
                 log("Cropping black bars: keeping \(Int(crop.width))x\(Int(crop.height)) at \(Int(crop.minX)),\(Int(crop.minY))")
             }
@@ -393,7 +412,8 @@ public final class Converter {
         // Rough upper bound for the output; refuse to start rather than fill the drive mid-film.
         let upscaling = scaler.outputSize.width * scaler.outputSize.height > pictureSize.width * pictureSize.height * 1.2
         let pixelRatio = (scaler.outputSize.width * scaler.outputSize.height) / max(pictureSize.width * pictureSize.height, 1)
-        let needed = max(Int64(Double(inputBytes) * (upscaling ? min(max(pixelRatio * 0.75, 3), 12) : 1.5)), 1_000_000_000)
+        let share = options.testClip == nil ? 1 : timeRange.duration.seconds / max(duration.seconds, 0.001)
+        let needed = max(Int64(Double(inputBytes) * share * (upscaling ? min(max(pixelRatio * 0.75, 3), 12) : 1.5)), 1_000_000_000)
         try Self.checkSpace(in: folder, needed: needed)
 
         // MARK: Reader

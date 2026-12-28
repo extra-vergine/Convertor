@@ -60,6 +60,7 @@ struct ContentView: View {
     @State private var isImporting = false
     @State private var isEditingCustom = false
     @State private var customSummary = CustomSettings.current.summary
+    @State private var presets = CustomPresets.shared
     @State private var previewJob: Job?
     @AppStorage(OriginalsSettings.key) private var offersOriginalsReview = false
 
@@ -74,6 +75,7 @@ struct ContentView: View {
             .padding(.horizontal, 12)
 
             HStack(alignment: .firstTextBaseline) {
+                if queue.preset == .custom && !presets.saved.all.isEmpty { savedPresetPicker }
                 Text(queue.preset == .custom ? customSummary : queue.preset.detail)
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -141,7 +143,8 @@ struct ContentView: View {
         .padding(20)
         .frame(width: 580)
         .onChange(of: queue.preset) { _, preset in
-            if preset == .custom { isEditingCustom = true }
+            // With presets of your own, pick one from the menu instead.
+            if preset == .custom && presets.saved.all.isEmpty { isEditingCustom = true }
         }
         .sheet(isPresented: $isEditingCustom, onDismiss: { customSummary = CustomSettings.current.summary }) {
             CustomSettingsView()
@@ -159,6 +162,21 @@ struct ContentView: View {
         .fileImporter(isPresented: $isImporting, allowedContentTypes: [.movie, .folder], allowsMultipleSelection: true) {
             if case .success(let urls) = $0 { queue.add(urls) }
         }
+    }
+
+    private var savedPresetPicker: some View {
+        let active = presets.activeName
+        return Picker("Your presets", selection: Binding(get: { active }, set: { name in
+            guard let name else { return }
+            presets.use(name)
+            customSummary = CustomSettings.current.summary
+        })) {
+            if active == nil { Text("Not saved").tag(String?.none) }
+            ForEach(presets.saved.names, id: \.self) { Text($0).tag(String?.some($0)) }
+        }
+        .labelsHidden()
+        .fixedSize()
+        .help("Your presets. Save and delete them with Edit…")
     }
 
     private var counts: String {
@@ -203,7 +221,7 @@ struct JobRow: View {
                 }
                 switch job.state {
                 case .waiting:
-                    Text("Waiting · \(job.preset.title)").font(.caption).foregroundStyle(.secondary)
+                    Text("Waiting · \(job.choice.title)").font(.caption).foregroundStyle(.secondary)
                 case .running:
                     if job.live?.isChecking == true {
                         ProgressView("Checking: playing the new file through…", value: job.progress)
@@ -238,7 +256,7 @@ struct JobRow: View {
             Spacer()
             Button(action: openPreview) { Image(systemName: "play.rectangle") }
                 .buttonStyle(.borderless)
-                .help("Preview, trim, file name and tags")
+                .help("Preview, test clip, trim, preset, file name and tags")
             switch job.state {
             case .waiting, .running:
                 Button { queue.cancel(job) } label: { Image(systemName: "xmark.circle.fill") }
